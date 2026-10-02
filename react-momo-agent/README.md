@@ -42,6 +42,25 @@ settings, outside record backups; automatic OS app backup is disabled. Agent
 and company details are included in manual record exports. Browser/desktop
 preview supports local password sign-in, with fingerprint limited to Android.
 
+The small menu beside the app name provides the following supplied MTN services,
+using the saved MTN SIM and leaving PIN/final authorization to the agent:
+
+| Service | USSD route |
+| --- | --- |
+| Pay To Agent | `*171#` → 1 → number → repeat number → amount → manual PIN |
+| Airtime | `*171*22*amount*number#` → manual PIN |
+| Balance | `*171#` → 7 → 1 → manual PIN |
+| Cash In Commission | `*171#` → 7 → 2 → 3 → manual PIN |
+| Cash Out Commission | `*171#` → 7 → 2 → 1 → manual PIN |
+| Small Statement | `*171#` → 7 → 4 → 1 → manual PIN |
+
+Balance, commissions, and statement start when selected. Pay To Agent and Airtime
+collect a ten-digit number and amount before starting. Menu replies require the
+configured option to be visible; unexpected/protected prompts pause assistance.
+The carrier displays query results directly. Service completion does not imply
+payment success or create cash-in/cash-out ledger entries. Other networks retain
+manual access through a verified shortcode until their sequences are supplied.
+
 ```text
 android/                 Capacitor Android native project
 ios/                     Capacitor iOS native project (Swift Package Manager)

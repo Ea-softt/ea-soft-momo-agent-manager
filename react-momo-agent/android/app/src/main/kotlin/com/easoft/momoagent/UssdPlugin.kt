@@ -37,6 +37,83 @@ class UssdPlugin : Plugin() {
     private fun simPermissionAliases() = AgentSimPermissions.aliases(Build.VERSION.SDK_INT)
     private fun hasSimPermissions() = simPermissionAliases().all { getPermissionState(it) == PermissionState.GRANTED }
     @PluginMethod
+    fun startAgentService(call: PluginCall) {
+        if (!AgentAuthSession.unlocked) { call.reject("Sign in before opening agent services"); return }
+        if (getPermissionState("phone") != PermissionState.GRANTED || !hasSimPermissions()) {
+            requestPermissionForAliases(arrayOf("phone") + simPermissionAliases(), call, "agentServicePermissionResult")
+            return
+        }
+        launchAgentService(call)
+    }
+    @PermissionCallback
+    private fun agentServicePermissionResult(call: PluginCall) {
+        if (getPermissionState("phone") != PermissionState.GRANTED || !hasSimPermissions()) call.reject("Allow Phone permissions to use your agent SIM.")
+        else launchAgentService(call)
+    }
+    private fun launchAgentService(call: PluginCall) {
+        activity.runOnUiThread {
+            try {
+                AgentAuthSession.requireUnlocked()
+                require(network(call) == "MTN") { "Automatic service menus are configured for MTN only" }
+                require(context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) { "This device has no phone/SIM support" }
+                require(!UssdSession.observing && UssdSession.snapshot().getString("recordReference").isNullOrEmpty()) { "Finish the current transaction first" }
+                val action = call.getString("action") ?: ""
+                val phone = call.getString("phone") ?: ""
+                val amount = call.getString("amount") ?: ""
+                val plan = AgentServicePlan.build(action, phone, amount)
+                require(plan.steps.isEmpty() || UssdAccessibilityService.connected) { "Enable MoMo Agent Manager USSD assistance in Android Accessibility settings first" }
+                simSelection.select("MTN", false, { handle, _ ->
+                    try {
+                        AgentAuthSession.requireUnlocked()
+                        require(plan.steps.isEmpty() || UssdAccessibilityService.connected) { "USSD assistance was disabled. Enable it before starting." }
+                        UssdSession.startService(action, plan, phone, amount)
+                        try {
+                            activity.startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", plan.code, null))
+                                .putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle))
+                        } catch (e: Exception) { UssdSession.finish("stopped"); throw e }
+                        call.resolve(UssdSession.snapshot().put("accessibilityEnabled", UssdAccessibilityService.connected))
+                    } catch (e: Exception) { call.reject(e.message ?: "Could not start agent service", e) }
+                }, { call.reject(it.message ?: "Could not select agent SIM", it) })
+            } catch (e: Exception) { call.reject(e.message ?: "Could not start agent service", e) }
+        }
+    }
+    @PluginMethod
+    fun openAgentMenu(call: PluginCall) {
+        if (!AgentAuthSession.unlocked) { call.reject("Sign in before opening agent services"); return }
+        if (getPermissionState("phone") != PermissionState.GRANTED || !hasSimPermissions()) {
+            requestPermissionForAliases(arrayOf("phone") + simPermissionAliases(), call, "agentMenuPermissionResult")
+            return
+        }
+        launchAgentMenu(call)
+    }
+    @PermissionCallback
+    private fun agentMenuPermissionResult(call: PluginCall) {
+        if (getPermissionState("phone") != PermissionState.GRANTED || !hasSimPermissions()) call.reject("Allow Phone permissions to choose your agent SIM and open its USSD menu.")
+        else launchAgentMenu(call)
+    }
+    private fun launchAgentMenu(call: PluginCall) {
+        activity.runOnUiThread {
+            try {
+                AgentAuthSession.requireUnlocked()
+                require(!UssdSession.observing && UssdSession.snapshot().getString("recordReference").isNullOrEmpty()) { "Finish saving the current transaction before opening agent services" }
+                require(context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) { "This device has no phone/SIM support" }
+                val code = call.getString("code")?.trim() ?: ""
+                require(Regex("^\\*[0-9]{2,8}#$").matches(code)) { "Enter a verified root agent shortcode, including #" }
+                simSelection.select(network(call), false, { handle, _ ->
+                    try {
+                        AgentAuthSession.requireUnlocked()
+                        require(!UssdSession.observing && UssdSession.snapshot().getString("recordReference").isNullOrEmpty()) { "Finish saving the current transaction first" }
+                        // New service options have not been supplied. Open the verified
+                        // root menu for manual carrier navigation without a payment observer.
+                        activity.startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", code, null))
+                            .putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle))
+                        call.resolve()
+                    } catch (e: Exception) { call.reject(e.message ?: "Could not open agent services", e) }
+                }, { call.reject(it.message ?: "Could not select the agent SIM", it) })
+            } catch (e: Exception) { call.reject(e.message ?: "Could not open agent services", e) }
+        }
+    }
+    @PluginMethod
     fun getSimPreference(call: PluginCall) {
         activity.runOnUiThread {
             try {

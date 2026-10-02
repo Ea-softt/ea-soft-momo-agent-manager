@@ -26,7 +26,7 @@
 .account-hint { color: var(--muted); font-size: 13px; line-height: 1.5; margin-bottom: 16px; }
 .account-form { display: flex; flex-direction: column; gap: 16px; }
 .account-form label { display: block; font-size: 13px; font-weight: 600; }
-.account-form input {
+.account-form input, .account-form select {
   width: 100%; min-height: 48px; margin-top: 7px; padding: 12px;
   border: 1px solid var(--border); border-radius: 10px;
   background: var(--surface-soft); color: var(--text); font-size: 16px;
@@ -48,3 +48,30 @@
   border: none; background: transparent; color: var(--muted); cursor: pointer;
 }
 .account-card button:disabled { opacity: 0.55; cursor: default; }
+.agent-services-menu { position: relative; flex-shrink: 0; }
+.agent-menu-trigger {
+  width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+  color: var(--heading); cursor: pointer;
+}
+.agent-service-options {
+  position: absolute; top: calc(100% + 8px); left: 0; z-index: 300;
+  width: min(280px, calc(100vw - 32px)); padding: 8px;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
+  box-shadow: 0 8px 28px rgba(0,0,0,0.15);
+}
+.agent-service-options button {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px;
+  padding: 10px 12px; background: transparent; color: var(--text);
+  border: none; border-radius: 8px; text-align: left; font-size: 14px; cursor: pointer;
+}
+.agent-service-options button:hover, .agent-service-options button:focus-visible { background: var(--selected-soft); }
+.agent-service-options button:disabled { opacity: 0.5; cursor: default; }
+.agent-service-options .account-hint { margin: 8px 12px; }
+.agent-service-overlay {
+  position: fixed; inset: 0; z-index: 1800; padding: 16px;
+  background: rgba(0,0,0,0.65); display: flex; align-items: center; justify-content: center;
+}
+.agent-service-dialog { max-width: 440px; max-height: 90dvh; overflow-y: auto; }
+.agent-service-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.agent-service-heading h2 { margin-bottom: 0; }

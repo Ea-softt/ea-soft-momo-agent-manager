@@ -22,17 +22,21 @@ object UssdSession {
         private set
     var authorizationSeen = false
         private set
+    var serviceAction = ""
+        private set
+    val isService get() = serviceAction.isNotEmpty()
     fun observeAuthorization() { authorizationSeen = true; pause("awaiting_authorization") }
-    val observing get() = status in setOf("running", "awaiting_authorization", "needs_attention", "timed_out") && recordReference.isNotEmpty()
+    val observing get() = status in setOf("running", "awaiting_authorization", "needs_attention", "timed_out") && (recordReference.isNotEmpty() || isService)
     fun initialize(context: Context) { receipts = context.getSharedPreferences("ussd_result", Context.MODE_PRIVATE) }
     fun snapshot(): JSObject = JSObject().put("status", status)
         .put("recordReference", receipts?.getString("record", "") ?: "")
-        .put("outcome", receipts?.getString("outcome", "") ?: "")
+        .put("outcome", receipts?.getString("outcome", "") ?: "").put("serviceAction", serviceAction)
     fun acknowledge(reference: String) {
         if (receipts?.getString("record", "") == reference) check(receipts!!.edit().clear().commit()) { "Could not acknowledge saved result" }
     }
     fun complete(outcome: String) {
         if (!observing) return
+        check(!isService) { "Agent service results are not cash transaction receipts" }
         check(receipts!!.edit().putString("record", recordReference).putString("outcome", outcome).commit()) { "Could not retain carrier result" }
         finish(if (outcome == "SUCCESSFUL") "successful" else "failed")
     }
@@ -50,6 +54,7 @@ object UssdSession {
         check(!observing) { "A USSD transaction is already running" }
         check(receipts?.getString("record", "").isNullOrEmpty()) { "Save the previous carrier result before starting another transaction" }
         recordReference = reference
+        serviceAction = ""
         phone = customer
         amount = value
         referenceSubmitted = false
@@ -60,6 +65,13 @@ object UssdSession {
         status = "running"
         handler.postDelayed(timeout, 120_000)
         onChanged?.invoke()
+    }
+
+    fun startService(action: String, plan: AgentServicePlan, customer: String, value: String) {
+        start(plan.steps, "", customer, value)
+        serviceAction = action
+        if (plan.steps.isEmpty()) { referenceSubmitted = true; pause("awaiting_authorization") }
+        else onChanged?.invoke()
     }
 
     fun advance() {

@@ -1,0 +1,27 @@
+package com.easoft.momoagent
+
+import java.math.BigDecimal
+
+data class AgentServicePlan(val code: String, val steps: List<UssdStep>) {
+    companion object {
+        fun build(action: String, phone: String = "", amount: String = ""): AgentServicePlan {
+            fun option(number: String) = UssdStep(number, number, replyKind = "menu_option")
+            if (action in listOf("PAY_TO_AGENT", "AIRTIME")) {
+                require(Regex("0[0-9]{9}").matches(phone)) { "Enter exactly 10 phone digits, starting with 0" }
+                require(Regex("[0-9]{1,9}(?:\\.[0-9]{1,2})?").matches(amount) && BigDecimal(amount) > BigDecimal.ZERO) { "Enter a valid amount with at most two decimal places" }
+            }
+            return when (action) {
+                "PAY_TO_AGENT" -> AgentServicePlan("*171#", listOf(option("1"),
+                    UssdStep("Mobile number", phone, replyKind = "{{phone}}"),
+                    UssdStep("Re-enter number", phone, true, "{{phoneConfirm}}"),
+                    UssdStep("Amount", amount, replyKind = "{{amount}}")))
+                "AIRTIME" -> AgentServicePlan("*171*22*${BigDecimal(amount).stripTrailingZeros().toPlainString()}*$phone#", emptyList())
+                "BALANCE" -> AgentServicePlan("*171#", listOf(option("7"), option("1")))
+                "CASH_IN_COMMISSION" -> AgentServicePlan("*171#", listOf(option("7"), option("2"), option("3")))
+                "CASH_OUT_COMMISSION" -> AgentServicePlan("*171#", listOf(option("7"), option("2"), option("1")))
+                "SMALL_STATEMENT" -> AgentServicePlan("*171#", listOf(option("7"), option("4"), option("1")))
+                else -> error("Unknown agent service")
+            }
+        }
+    }
+}

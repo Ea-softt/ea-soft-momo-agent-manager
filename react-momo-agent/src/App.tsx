@@ -31,6 +31,7 @@ import { CustomerNumberInput } from './components/CustomerNumberInput';
 import { Home, History, ClipboardCheck, Settings, Sun, Moon } from 'lucide-react';
 import { AgentProfileForm } from './components/AgentProfileForm';
 import { SecuritySettings } from './components/SecuritySettings';
+import { AgentServicesMenu } from './components/AgentServicesMenu';
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [tab, setTab] = useState<'home' | 'transactions' | 'closing' | 'settings'>('home');
@@ -388,7 +389,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       {/* App Header */}
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
-          <h1 style={{ fontSize: '22px', fontWeight: '800', color: 'var(--heading)' }}>MoMo Agent Manager</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <AgentServicesMenu defaultNetwork={settings.defaultProvider} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} />
+            <h1 style={{ fontSize: '22px', fontWeight: '800', color: 'var(--heading)' }}>MoMo Agent Manager</h1>
+          </div>
           <p style={{ fontSize: '13px', color: 'var(--muted)' }}>Agent: {settings.companyName || settings.agentName}</p>
         </div>
       </header>

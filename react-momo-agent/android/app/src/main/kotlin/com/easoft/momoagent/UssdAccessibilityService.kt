@@ -43,7 +43,14 @@ class UssdAccessibilityService : AccessibilityService() {
             return
         }
         val isDialog = nodes.any { it.isClickable && it.isVisibleToUser && it.text?.toString()?.trim()?.lowercase() in setOf("cancel", "dismiss", "ok", "close", "done") }
-        if (inputs.isEmpty() && isDialog && UssdSession.index > 0) {
+        if (inputs.isEmpty() && isDialog && (UssdSession.index > 0 || UssdSession.isService)) {
+            if (UssdSession.isService) {
+                // The carrier displays balances/statements directly. Never turn an
+                // auxiliary response into a cash-in/out payment receipt.
+                val terminal = nodes.any { it.isClickable && it.isVisibleToUser && it.text?.toString()?.trim()?.lowercase() in setOf("ok", "close", "done", "dismiss") }
+                if (terminal) UssdSession.finish("completed")
+                return
+            }
             val outcome = UssdResultPolicy.outcome(prompt, UssdSession.phone, UssdSession.amount, UssdSession.referenceSubmitted, UssdSession.authorizationSeen)
             if (outcome != null) {
                 try { UssdSession.complete(outcome) } catch (_: Exception) { UssdSession.pause("needs_attention") }

@@ -3,10 +3,13 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import { emptyProfiles, transactionFields, upgradeMtnProfile, validateProfile, USSD_NETWORKS } from './ussdProfiles';
 import type { UssdAction, UssdNetwork, UssdProfiles, UssdStep, UssdProfile } from './ussdProfiles';
 
-export type UssdStatus = 'idle' | 'running' | 'awaiting_authorization' | 'needs_attention' | 'timed_out' | 'stopped' | 'successful' | 'failed';
-export interface UssdSnapshot { status: UssdStatus; accessibilityEnabled: boolean; recordReference?: string; outcome?: string }
+export type UssdStatus = 'idle' | 'running' | 'awaiting_authorization' | 'needs_attention' | 'timed_out' | 'stopped' | 'successful' | 'failed' | 'completed';
+export type AgentServiceAction = 'PAY_TO_AGENT' | 'AIRTIME' | 'BALANCE' | 'CASH_IN_COMMISSION' | 'CASH_OUT_COMMISSION' | 'SMALL_STATEMENT';
+export interface UssdSnapshot { status: UssdStatus; accessibilityEnabled: boolean; recordReference?: string; outcome?: string; serviceAction?: string }
 export interface SimPreference { configured: boolean; label: string }
 interface AgentUssdPlugin {
+  startAgentService(options: { action: AgentServiceAction; network: string; phone?: string; amount?: string }): Promise<UssdSnapshot>;
+  openAgentMenu(options: { code: string; network: string }): Promise<void>;
   start(options: { code: string; network: string; phone: string; amount: string; reference: string; recordReference: string; steps: UssdStep[] }): Promise<{ status: UssdStatus }>;
   getSimPreference(options: { network: string }): Promise<SimPreference>;
   chooseSim(options: { network: string }): Promise<SimPreference>;
@@ -27,7 +30,8 @@ export const USSD_STATUS_MESSAGES: Record<UssdStatus, string> = {
   failed: 'Carrier failure detected. Recording it automatically; balances stay unchanged.',
   needs_attention: 'Check the message on your phone. Complete any remaining carrier steps; if finished, select its result below. The app is still watching for the result.',
   timed_out: 'Automatic entry timed out. Check the carrier result before retrying or recording anything.',
-  stopped: 'Automatic entry stopped. Check or cancel the carrier session on your phone.'
+  stopped: 'Automatic entry stopped. Check or cancel the carrier session on your phone.',
+  completed: 'Carrier session finished. Read the result on your phone.'
 };
 
 export class UssdService {
@@ -72,6 +76,14 @@ export class UssdService {
   }
 
   static getStatus() { return native.getStatus(); }
+  static openAgentMenu(network: UssdNetwork, code: string) {
+    if (!this.isAndroid()) return Promise.reject(new Error('Open agent services in the installed Android app.'));
+    return native.openAgentMenu({ network, code });
+  }
+  static startAgentService(action: AgentServiceAction, network: UssdNetwork, phone?: string, amount?: string) {
+    if (!this.isAndroid()) return Promise.reject(new Error('Open agent services in the installed Android app.'));
+    return native.startAgentService({ action, network, phone, amount });
+  }
   static getSimPreference(network: string) { return native.getSimPreference({ network }); }
   static chooseSim(network: string) { return native.chooseSim({ network }); }
   static onStatus(callback: (snapshot: UssdSnapshot) => void) { return native.addListener('statusChanged', callback); }

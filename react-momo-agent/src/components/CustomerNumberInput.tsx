@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { customerSuggestions, normalizeCustomerNumber } from '../utils/customerNumbers';
 
-export function CustomerNumberInput({ value, numbers, onChange, onSelect, onRemember }: {
+export function CustomerNumberInput({ value, numbers, onChange, onSelect, onRemember, label = 'Customer Phone Number' }: {
   value: string; numbers: string[]; onChange: (phone: string) => void;
   onSelect: () => void; onRemember: (phone: string) => void;
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
@@ -16,7 +17,7 @@ export function CustomerNumberInput({ value, numbers, onChange, onSelect, onReme
   return <div style={{ marginBottom: '14px' }} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setOpen(false); onRemember(value); }
   }}>
-    <label htmlFor="customer-phone" style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Customer Phone Number</label>
+    <label htmlFor="customer-phone" style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>{label}</label>
     <input id="customer-phone" type="tel" inputMode="numeric" autoComplete="off" placeholder="0241234567"
       maxLength={10} minLength={10} pattern="0[0-9]{9}" required aria-describedby="customer-phone-hint"
       value={value} role="combobox" aria-autocomplete="list" aria-expanded={visible} aria-controls="saved-customer-numbers"
