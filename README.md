@@ -31,8 +31,9 @@ A debug APK is available after building at
 MTN agent USSD: customer number and amount → *171# → cash-in option 3 or cash-out
 option 2 → option 1 (Mobile Money User) → customer number → repeat customer number
 → amount → last four customer-number digits as reference → carrier PIN and
-confirmation → **Verified successful — Save**. Enable USSD assistance in the app's
-Android USSD settings first. Edit the prompt labels if your handset uses different
+confirmation → automatically record a recognized carrier result. Android requires
+enabling USSD assistance once; the app opens setup when needed and automatically
+uses assistance on subsequent transactions. Edit the prompt labels if your handset uses different
 wording. Android commits confirmed records and balances to native SQLite, with
 automatic migration of the earlier localStorage records.
 

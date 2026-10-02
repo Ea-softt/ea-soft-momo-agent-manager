@@ -26,6 +26,8 @@ import type { UssdStatus } from './services/UssdService';
 import { UssdSettings } from './components/UssdSettings';
 import { clearPending, readPending, savePending } from './services/pendingTransaction';
 import type { PendingTransaction } from './services/pendingTransaction';
+import { matchedCarrierResult } from './services/carrierResult';
+import { CustomerNumberInput } from './components/CustomerNumberInput';
 
 export default function App() {
   const [tab, setTab] = useState<'home' | 'transactions' | 'closing' | 'settings'>('home');
@@ -45,14 +47,20 @@ export default function App() {
   // Cash In / Cash Out Modal State
   const [activeAction, setActiveAction] = useState<TransactionType | null>(null);
   const [phoneInput, setPhoneInput] = useState('');
+  const [savedCustomers, setSavedCustomers] = useState(() => db.getSavedCustomerNumbers());
+  const amountFieldRef = useRef<HTMLInputElement>(null);
   const [amountInput, setAmountInput] = useState('');
   const [providerInput, setProviderInput] = useState<'MTN' | 'Telecel' | 'AT' | 'Other'>('MTN');
   const [notesInput, setNotesInput] = useState('');
   const [startingUssd, setStartingUssd] = useState(false);
   const startingRef = useRef(false);
+  const checkingRef = useRef(false);
   const [ussdStatus, setUssdStatus] = useState<UssdStatus>('idle');
   const [savingTransaction, setSavingTransaction] = useState(false);
   const savingRef = useRef(false);
+  const autoSavedRef = useRef('');
+  const [carrierResult, setCarrierResult] = useState<{ recordReference?: string; outcome?: string }>({});
+  const [reviewResult, setReviewResult] = useState(false);
 
   // Pending Confirmation Prompt
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingTransaction | null>(() => {
@@ -67,13 +75,17 @@ export default function App() {
   useEffect(() => {
     if (!pendingConfirmation?.ussdStarted) return;
     let alive = true;
+    const receive = (result: Awaited<ReturnType<typeof UssdService.getStatus>>) => {
+      if (alive) { setUssdStatus(result.status); setCarrierResult(result); }
+    };
+    const listener = UssdService.onStatus(receive).catch(() => null);
     const refresh = () => UssdService.getStatus().then(result => {
-      if (alive) setUssdStatus(result.status);
+      receive(result);
     }).catch(() => { if (alive) setUssdStatus('needs_attention'); });
     void refresh();
-    const timer = window.setInterval(refresh, 1000);
-    return () => { alive = false; window.clearInterval(timer); };
-  }, [pendingConfirmation?.ussdStarted]);
+    const timer = window.setInterval(refresh, 400);
+    return () => { alive = false; window.clearInterval(timer); void listener.then(handle => handle?.remove()).catch(() => {}); };
+  }, [pendingConfirmation?.ussdStarted, pendingConfirmation?.reference]);
 
   // Daily Closing State
   const [countedCashText, setCountedCashText] = useState('');
@@ -92,12 +104,24 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
+  const rememberCustomer = (phone: string) => {
+    void db.rememberCustomerNumber(phone).then(() => setSavedCustomers(db.getSavedCustomerNumbers()))
+      .catch(() => showToast('Could not save this customer number. Your transaction can still continue.'));
+  };
+
+  const updateCustomerPhone = (phone: string) => {
+    setPhoneInput(phone);
+    const detected = detectProvider(phone);
+    if (detected !== 'Other') setProviderInput(detected);
+  };
+
   const saveTheme = async (mode: ThemeMode) => {
     try { await db.setSetting('theme_mode', mode); refreshData(); }
     catch (error) { showToast(error instanceof Error ? error.message : 'Could not save theme.'); }
   };
 
   const refreshData = () => {
+    setSavedCustomers(db.getSavedCustomerNumbers());
     setBalance(db.getBalance());
     setSettings(db.getSettings());
     setTransactions(db.getAllTransactions());
@@ -169,7 +193,7 @@ export default function App() {
 
   // Handle Cash In / Cash Out Submit
   const handleInitiateTransaction = async (launchUssd: boolean) => {
-    if (!activeAction || startingRef.current) return;
+    if (!activeAction || startingRef.current || checkingRef.current) return;
     const pesewas = ghcInputToPesewas(amountInput);
     if (pesewas <= 0) {
       showToast('❌ Please enter a valid amount greater than GH₵ 0.00');
@@ -180,6 +204,20 @@ export default function App() {
       return;
     }
 
+    if (launchUssd) {
+      checkingRef.current = true;
+      setStartingUssd(true);
+      try {
+        const readiness = await UssdService.getStatus();
+        if (readiness.recordReference && db.getAllTransactions().some(tx => tx.reference === readiness.recordReference)) await UssdService.acknowledgeResult(readiness.recordReference);
+        if (!readiness.accessibilityEnabled) {
+          await UssdService.openSettings();
+          showToast('Enable EA-Soft USSD assistance once, then return and start the transaction.');
+          return;
+        }
+      } catch (error) { showToast(error instanceof Error ? error.message : 'Cannot check USSD assistance.'); return; }
+      finally { checkingRef.current = false; setStartingUssd(false); }
+    }
     const ref = db.createReference();
     const pending: PendingTransaction = {
       type: activeAction, phone: phoneInput, amountPesewas: pesewas, provider: providerInput,
@@ -188,6 +226,7 @@ export default function App() {
     };
     try { savePending(localStorage, pending); }
     catch { showToast('Could not keep a recovery draft. Free device storage before starting USSD.'); return; }
+    rememberCustomer(phoneInput);
 
     if (launchUssd) {
       startingRef.current = true;
@@ -206,6 +245,7 @@ export default function App() {
     }
 
     setPendingConfirmation(pending);
+    setReviewResult(false);
 
     setActiveAction(null);
     setAmountInput('');
@@ -217,10 +257,22 @@ export default function App() {
   const handleCompleteConfirmation = async (status: TransactionStatus) => {
     if (!pendingConfirmation || savingRef.current) return;
     if (pendingConfirmation.ussdStarted && ussdStatus === 'running') return;
-    if (pendingConfirmation.ussdStarted) void UssdService.stop().catch(() => {});
-
+    const detected = matchedCarrierResult(carrierResult, pendingConfirmation.reference);
+    if (detected) status = detected;
     savingRef.current = true;
     setSavingTransaction(true);
+    if (pendingConfirmation.ussdStarted) {
+      try {
+        const finalResult = await UssdService.stop();
+        const latest = finalResult && matchedCarrierResult(finalResult, pendingConfirmation.reference);
+        if (latest) status = latest;
+      } catch {
+        savingRef.current = false;
+        setSavingTransaction(false);
+        showToast('Could not check the final carrier result. Your transaction remains pending.');
+        return;
+      }
+    }
     const res = await db.recordTransactionAtomic({
       type: pendingConfirmation.type,
       customerPhone: pendingConfirmation.phone,
@@ -236,6 +288,7 @@ export default function App() {
     setSavingTransaction(false);
 
     if (res.success) {
+      if (pendingConfirmation.ussdStarted) await UssdService.acknowledgeResult(pendingConfirmation.reference).catch(() => {});
       try { clearPending(localStorage); } catch { /* Startup ignores drafts already committed to SQLite. */ }
       setPendingConfirmation(null);
       refreshData();
@@ -248,6 +301,14 @@ export default function App() {
       showToast(`❌ Error: ${res.error}`);
     }
   };
+
+  useEffect(() => {
+    if (!pendingConfirmation?.ussdStarted || ussdStatus === 'running') return;
+    const detected = matchedCarrierResult(carrierResult, pendingConfirmation.reference);
+    if (!detected || autoSavedRef.current === pendingConfirmation.reference || savingRef.current) return;
+    autoSavedRef.current = pendingConfirmation.reference;
+    void handleCompleteConfirmation(detected);
+  }, [carrierResult.outcome, carrierResult.recordReference, pendingConfirmation?.reference, ussdStatus]);
 
   // Export Backup File (Downloads on Windows PC / Mobile)
   const handleExportBackup = () => {
@@ -742,29 +803,19 @@ export default function App() {
       {/* MODAL: CASH IN / CASH OUT FORM */}
       {activeAction && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
-          <div style={{ background: '#fff', width: '100%', maxWidth: '450px', padding: '24px', borderRadius: '20px', color: '#000' }}>
+          <div style={{ background: '#fff', width: '100%', maxWidth: '450px', maxHeight: '90dvh', overflowY: 'auto', padding: '24px', borderRadius: '20px', color: '#000' }}>
             <h2 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '14px' }}>
               {activeAction === 'CASH_IN' ? '📥 Record Cash In (Deposit)' : '📤 Record Cash Out (Withdrawal)'}
             </h2>
 
-            <div style={{ marginBottom: '14px' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Customer Phone Number</label>
-              <input
-                type="tel"
-                placeholder="024 123 4567"
-                value={phoneInput}
-                onChange={e => {
-                  setPhoneInput(e.target.value);
-                  const detected = detectProvider(e.target.value);
-                  if (detected !== 'Other') setProviderInput(detected);
-                }}
-                style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #ccc', fontSize: '16px' }}
-              />
-            </div>
+            <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
+              onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} />
 
             <div style={{ marginBottom: '14px' }}>
               <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Amount (GH₵)</label>
               <input
+                ref={amountFieldRef}
+                inputMode="decimal"
                 type="number"
                 placeholder="0.00"
                 value={amountInput}
@@ -849,8 +900,8 @@ export default function App() {
       {pendingConfirmation && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: '16px' }}>
           <div style={{ background: '#fff', width: '100%', maxWidth: '420px', padding: '24px', borderRadius: '20px', textAlign: 'center', color: '#000' }}>
-            <h2 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>Was the transaction successful?</h2>
-            <p style={{ fontSize: '13px', color: '#5f6368', marginBottom: '16px' }}>Verify the carrier result before recording success. Opening USSD or submitting menu replies does not confirm a payment.</p>
+            <h2 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>{pendingConfirmation.ussdStarted ? 'Transaction in progress' : 'Record carrier result'}</h2>
+            <p style={{ fontSize: '13px', color: '#5f6368', marginBottom: '16px' }}>{pendingConfirmation.ussdStarted ? 'Complete your PIN on the phone. A recognized carrier result is saved automatically.' : 'Verify the carrier result before recording it.'}</p>
             {pendingConfirmation.ussdStarted && <div role="status" style={{ marginBottom: '16px', fontSize: '13px' }}>
               <p>{USSD_STATUS_MESSAGES[ussdStatus]}</p>
               {ussdStatus === 'running' && <button onClick={async () => {
@@ -867,7 +918,9 @@ export default function App() {
               {pendingConfirmation.ussdReference && <p><b>USSD Reference:</b> {pendingConfirmation.ussdReference}</p>}
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {pendingConfirmation.ussdStarted && matchedCarrierResult(carrierResult, pendingConfirmation.reference) && <button disabled={savingTransaction} onClick={() => handleCompleteConfirmation(matchedCarrierResult(carrierResult, pendingConfirmation.reference)!)}>{savingTransaction ? 'Saving…' : 'Retry saving carrier result'}</button>}
+            {pendingConfirmation.ussdStarted && !matchedCarrierResult(carrierResult, pendingConfirmation.reference) && ussdStatus !== 'running' && <button onClick={() => setReviewResult(true)}>Carrier result not recognized — review</button>}
+            {(!pendingConfirmation.ussdStarted || (reviewResult && !matchedCarrierResult(carrierResult, pendingConfirmation.reference))) && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <button
                 onClick={() => handleCompleteConfirmation('SUCCESSFUL')}
                 disabled={savingTransaction || (pendingConfirmation.ussdStarted && ussdStatus === 'running')}
@@ -882,7 +935,7 @@ export default function App() {
               >
                 FAILED / CANCELLED
               </button>
-            </div>
+            </div>}
           </div>
         </div>
       )}

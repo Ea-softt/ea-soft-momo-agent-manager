@@ -13,10 +13,10 @@ class UssdAccessibilityService : AccessibilityService() {
             private set
     }
 
-    override fun onServiceConnected() { connected = true }
+    override fun onServiceConnected() { connected = true; UssdSession.initialize(applicationContext) }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (UssdSession.status != "running") return
+        if (!UssdSession.observing) return
         val telecom = getSystemService(TelecomManager::class.java)
         val allowed = listOfNotNull("com.android.phone", "com.android.server.telecom", telecom?.defaultDialerPackage).toSet()
         if (event?.packageName?.toString() !in allowed) return
@@ -31,19 +31,29 @@ class UssdAccessibilityService : AccessibilityService() {
         }
         visit(root)
         // Check protected fields before reading any text. Never read editable values.
-        if (nodes.any { it.isPassword }) {
-            UssdSession.finish("awaiting_authorization")
+        if (nodes.any { it.isPassword && it.isVisibleToUser }) {
+            UssdSession.pause("awaiting_authorization")
             return
         }
-        val prompt = nodes.filter { !it.isEditable && it.className?.toString() != "android.widget.EditText" }
+        val prompt = nodes.filter { it.isVisibleToUser && !it.isEditable && it.className?.toString() != "android.widget.EditText" }
             .mapNotNull { it.text?.toString() }.joinToString("\n")
+        val inputs = nodes.filter { it.isEditable && it.isEnabled && it.isVisibleToUser }
+        val isDialog = nodes.any { it.isClickable && it.isVisibleToUser && it.text?.toString()?.trim()?.lowercase() in setOf("cancel", "dismiss", "ok") }
+        if (inputs.isEmpty() && isDialog && UssdSession.index > 0) {
+            val outcome = UssdResultPolicy.outcome(prompt, UssdSession.phone, UssdSession.amount, UssdSession.referenceSubmitted)
+            if (outcome != null) {
+                try { UssdSession.complete(outcome) } catch (_: Exception) { UssdSession.pause("needs_attention") }
+                return
+            }
+        }
+        // Continue observing terminal results after PIN hand-off; never enter anything then.
+        if (UssdSession.status != "running") return
         if (prompt == UssdSession.lastPrompt) return
         val step = UssdSession.steps.getOrNull(UssdSession.index) ?: return
         if (UssdFlowPolicy.needsUser(prompt, step.confirmPhone)) {
-            UssdSession.finish("awaiting_authorization")
+            UssdSession.pause("awaiting_authorization")
             return
         }
-        val inputs = nodes.filter { it.isEditable && it.isEnabled && it.isVisibleToUser }
         if (inputs.isEmpty()) return // The carrier may still be loading.
         if (inputs.size != 1) { UssdSession.finish("needs_attention"); return }
         // USSD reply dialogs have a cancel/dismiss action; ordinary dialer fields must not be filled.
@@ -77,7 +87,7 @@ class UssdAccessibilityService : AccessibilityService() {
     override fun onInterrupt() { UssdSession.finish("stopped") }
     override fun onDestroy() {
         connected = false
-        if (UssdSession.status == "running") UssdSession.finish("stopped")
+        if (UssdSession.observing) UssdSession.finish("stopped")
         super.onDestroy()
     }
 }

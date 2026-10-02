@@ -14,6 +14,33 @@ function memoryStore(): StatePersistence & { state: DatabaseState | null; fail: 
 }
 const transaction = { type: 'CASH_IN' as const, customerPhone: '0241234567', amountPesewas: 10001, provider: 'MTN', status: 'SUCCESSFUL' as const, explicitReference: 'EA-20261001-000001' };
 
+test('saved customer numbers survive reload, deduplicate aliases, and do not change balances', async () => {
+  const store = memoryStore();
+  const manager = new MomoDatabaseManager();
+  await manager.initialize(store);
+  const initial = manager.getBalance();
+  await manager.rememberCustomerNumber('+233 24 123 0007');
+  await manager.rememberCustomerNumber('0241230007');
+  await manager.rememberCustomerNumber('0201234567');
+  await manager.rememberCustomerNumber('1234');
+  assert.deepEqual(manager.getSavedCustomerNumbers(), ['0201234567', '0241230007']);
+  assert.deepEqual(manager.getBalance(), initial);
+  assert.equal(manager.getAllTransactions().length, 0);
+  const reloaded = new MomoDatabaseManager();
+  await reloaded.initialize(store);
+  assert.deepEqual(reloaded.getSavedCustomerNumbers(), manager.getSavedCustomerNumbers());
+  store.fail = true;
+  await assert.rejects(reloaded.rememberCustomerNumber('0551234567'));
+  assert.deepEqual(reloaded.getSavedCustomerNumbers(), ['0201234567', '0241230007']);
+});
+
+test('existing transaction customers appear without importing or saving them again', async () => {
+  const manager = new MomoDatabaseManager();
+  await manager.initialize(memoryStore());
+  await manager.recordTransactionAtomic(transaction);
+  assert.deepEqual(manager.getSavedCustomerNumbers(), ['0241234567']);
+});
+
 test('last-four-digit USSD references persist and can repeat under unique record IDs', async () => {
   const store = memoryStore();
   const manager = new MomoDatabaseManager();

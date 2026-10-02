@@ -10,6 +10,7 @@ import type {
   RestoreMode
 } from '../types';
 import { generateReference } from '../utils/helpers.ts';
+import { normalizeCustomerNumber, uniqueCustomerNumbers } from '../utils/customerNumbers.ts';
 
 export interface DatabaseState {
   settings: Record<string, string>;
@@ -149,6 +150,23 @@ export class MomoDatabaseManager {
 
   public setSetting(key: string, value: string): Promise<void> {
     return this.perform(() => { this.state.settings[key] = value; });
+  }
+
+  public getSavedCustomerNumbers(): string[] {
+    let saved: unknown[] = [];
+    try {
+      const value = JSON.parse(this.state.settings.saved_customer_numbers || '[]');
+      if (Array.isArray(value)) saved = value;
+    } catch { /* Existing transaction numbers remain available. */ }
+    return uniqueCustomerNumbers([...saved, ...[...this.state.transactions].reverse().map(tx => tx.customerPhone)]);
+  }
+
+  public rememberCustomerNumber(value: string): Promise<void> {
+    const phone = normalizeCustomerNumber(value);
+    if (!phone || this.getSavedCustomerNumbers()[0] === phone) return Promise.resolve();
+    return this.perform(() => {
+      this.state.settings.saved_customer_numbers = JSON.stringify([phone, ...this.getSavedCustomerNumbers().filter(number => number !== phone)]);
+    });
   }
 
   public getAllTransactions(): MomoTransaction[] {

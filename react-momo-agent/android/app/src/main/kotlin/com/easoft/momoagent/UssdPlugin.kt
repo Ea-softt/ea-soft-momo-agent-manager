@@ -2,9 +2,12 @@ package com.easoft.momoagent
 
 import android.Manifest
 import android.content.Intent
+import android.content.ComponentName
+import android.os.Build
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.telecom.TelecomManager
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
@@ -14,32 +17,96 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
 
-@CapacitorPlugin(name = "AgentUssd", permissions = [Permission(alias = "phone", strings = [Manifest.permission.CALL_PHONE])])
+@CapacitorPlugin(name = "AgentUssd", permissions = [
+    Permission(alias = "phone", strings = [Manifest.permission.CALL_PHONE]),
+    Permission(alias = "sim", strings = [Manifest.permission.READ_PHONE_STATE]),
+    Permission(alias = "simNumbers", strings = [Manifest.permission.READ_PHONE_NUMBERS])
+])
 class UssdPlugin : Plugin() {
+    private lateinit var simSelection: AgentSimSelection
+    override fun load() {
+        simSelection = AgentSimSelection(activity)
+        UssdSession.initialize(context)
+        UssdSession.onChanged = { notifyListeners("statusChanged", UssdSession.snapshot().put("accessibilityEnabled", UssdAccessibilityService.connected)) }
+    }
+    private fun network(call: PluginCall): String {
+        val network = call.getString("network") ?: ""
+        require(network in listOf("MTN", "Telecel", "AT")) { "Select your agent network" }
+        return network
+    }
+    private fun simPermissionAliases() = AgentSimPermissions.aliases(Build.VERSION.SDK_INT)
+    private fun hasSimPermissions() = simPermissionAliases().all { getPermissionState(it) == PermissionState.GRANTED }
+    @PluginMethod
+    fun getSimPreference(call: PluginCall) {
+        activity.runOnUiThread {
+            try {
+                val network = network(call)
+                call.resolve(if (hasSimPermissions()) simSelection.summary(network)
+                    else JSObject().put("configured", false).put("label", "Not selected"))
+            } catch (e: Exception) { call.reject(e.message ?: "Cannot read SIM preference", e) }
+        }
+    }
+    @PluginMethod
+    fun chooseSim(call: PluginCall) {
+        if (!hasSimPermissions()) {
+            requestPermissionForAliases(simPermissionAliases(), call, "simPermissionResult"); return
+        }
+        showSimChoice(call)
+    }
+    @PermissionCallback
+    private fun simPermissionResult(call: PluginCall) {
+        if (!hasSimPermissions()) call.reject("Allow Phone permissions to list your SIMs. Android requires phone-number access for SIM account metadata; no SIM number is read or saved.")
+        else showSimChoice(call)
+    }
+    private fun showSimChoice(call: PluginCall) {
+        activity.runOnUiThread {
+            try {
+                require(!UssdSession.observing) { "Finish the current USSD transaction before changing SIM" }
+                simSelection.select(network(call), true, { _, label -> call.resolve(JSObject().put("configured", true).put("label", label)) }, { call.reject(it.message ?: "Cannot select SIM", it) })
+            } catch (e: Exception) { call.reject(e.message ?: "Cannot select SIM", e) }
+        }
+    }
+    @PluginMethod
+    fun acknowledgeResult(call: PluginCall) {
+        activity.runOnUiThread {
+            try { UssdSession.acknowledge(call.getString("recordReference") ?: ""); call.resolve() }
+            catch (e: Exception) { call.reject("Could not acknowledge saved result", e) }
+        }
+    }
     @PluginMethod
     fun getStatus(call: PluginCall) {
         activity.runOnUiThread {
-            call.resolve(JSObject().put("status", UssdSession.status).put("accessibilityEnabled", UssdAccessibilityService.connected))
+            call.resolve(UssdSession.snapshot().put("accessibilityEnabled", UssdAccessibilityService.connected))
         }
     }
 
     @PluginMethod
     fun openAccessibilitySettings(call: PluginCall) {
         activity.runOnUiThread {
-            try { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); call.resolve() }
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        activity.startActivity(Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+                            .putExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName(context, UssdAccessibilityService::class.java).flattenToString()))
+                        call.resolve()
+                        return@runOnUiThread
+                    } catch (_: Exception) { /* Older handset settings can use the service list. */ }
+                }
+                activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); call.resolve()
+            }
             catch (e: Exception) { call.reject("Cannot open accessibility settings", e) }
         }
     }
 
     @PluginMethod
     fun stop(call: PluginCall) {
-        activity.runOnUiThread { UssdSession.finish("stopped"); call.resolve() }
+        activity.runOnUiThread { UssdSession.finish("stopped"); call.resolve(UssdSession.snapshot().put("accessibilityEnabled", UssdAccessibilityService.connected)) }
     }
 
     @PluginMethod
     fun start(call: PluginCall) {
-        if (getPermissionState("phone") != PermissionState.GRANTED) {
-            requestPermissionForAlias("phone", call, "phonePermissionResult")
+        if (getPermissionState("phone") != PermissionState.GRANTED || !hasSimPermissions()) {
+            requestPermissionForAliases(arrayOf("phone") + simPermissionAliases(), call, "phonePermissionResult")
             return
         }
         launch(call)
@@ -47,7 +114,7 @@ class UssdPlugin : Plugin() {
 
     @PermissionCallback
     private fun phonePermissionResult(call: PluginCall) {
-        if (getPermissionState("phone") != PermissionState.GRANTED) call.reject("Phone permission is required to start USSD")
+        if (getPermissionState("phone") != PermissionState.GRANTED || !hasSimPermissions()) call.reject("Allow Phone permissions to select your SIM and start USSD. Android requires phone-number access for SIM account metadata; no SIM number is read or saved.")
         else launch(call)
     }
 
@@ -61,6 +128,8 @@ class UssdPlugin : Plugin() {
                 val phone = call.getString("phone") ?: ""
                 val amount = call.getString("amount") ?: ""
                 val reference = call.getString("reference") ?: ""
+                val recordReference = call.getString("recordReference") ?: ""
+                require(Regex("^EA-[0-9]{8}-[0-9]{6}$").matches(recordReference)) { "Invalid local record ID" }
                 require(Regex("^(0[0-9]{9}|233[0-9]{9})$").matches(phone)) { "Enter a valid Ghana customer number" }
                 require(Regex("^[0-9]{4}$").matches(reference) && reference == phone.takeLast(4)) { "Reference must be the last four customer-number digits" }
                 require(Regex("^[0-9]{1,9}\\.[0-9]{2}$").matches(amount) && amount.toDouble() > 0) { "Invalid amount" }
@@ -88,11 +157,18 @@ class UssdPlugin : Plugin() {
                     }
                     UssdStep(prompt, reply, confirmPhone, value)
                 }
-                UssdSession.start(steps)
-                try {
-                    activity.startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", code, null)))
-                } catch (e: Exception) { UssdSession.finish("stopped"); throw e }
-                call.resolve(JSObject().put("status", "running"))
+                require(!UssdSession.observing) { "A USSD transaction is already running" }
+                simSelection.select(network(call), false, { handle, _ ->
+                    try {
+                        require(UssdAccessibilityService.connected) { "USSD assistance was disabled; enable it again before starting" }
+                        UssdSession.start(steps, recordReference, phone, amount)
+                        try {
+                            activity.startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", code, null))
+                                .putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle))
+                        } catch (e: Exception) { UssdSession.finish("stopped"); throw e }
+                        call.resolve(JSObject().put("status", "running"))
+                    } catch (e: Exception) { call.reject(e.message ?: "Could not start USSD", e) }
+                }, { call.reject(it.message ?: "Cannot select agent SIM", it) })
             } catch (e: Exception) { call.reject(e.message ?: "Could not start USSD", e) }
         }
     }

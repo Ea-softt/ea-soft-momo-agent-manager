@@ -2,11 +2,37 @@ package com.easoft.momoagent
 
 import android.os.Handler
 import android.os.Looper
+import android.content.Context
+import android.content.SharedPreferences
+import com.getcapacitor.JSObject
 
 data class UssdStep(val prompt: String, val reply: String, val confirmPhone: Boolean = false, val replyKind: String = "")
 
 /** Main-thread-only, transient session. Never stores a PIN or a carrier receipt. */
 object UssdSession {
+    private var receipts: SharedPreferences? = null
+    var onChanged: (() -> Unit)? = null
+    var recordReference = ""
+        private set
+    var phone = ""
+        private set
+    var amount = ""
+        private set
+    var referenceSubmitted = false
+        private set
+    val observing get() = status in setOf("running", "awaiting_authorization", "needs_attention", "timed_out") && recordReference.isNotEmpty()
+    fun initialize(context: Context) { receipts = context.getSharedPreferences("ussd_result", Context.MODE_PRIVATE) }
+    fun snapshot(): JSObject = JSObject().put("status", status)
+        .put("recordReference", receipts?.getString("record", "") ?: "")
+        .put("outcome", receipts?.getString("outcome", "") ?: "")
+    fun acknowledge(reference: String) {
+        if (receipts?.getString("record", "") == reference) check(receipts!!.edit().clear().commit()) { "Could not acknowledge saved result" }
+    }
+    fun complete(outcome: String) {
+        if (!observing) return
+        check(receipts!!.edit().putString("record", recordReference).putString("outcome", outcome).commit()) { "Could not retain carrier result" }
+        finish(if (outcome == "SUCCESSFUL") "successful" else "failed")
+    }
     var status = "idle"
         private set
     var steps: List<UssdStep> = emptyList()
@@ -15,20 +41,33 @@ object UssdSession {
         private set
     var lastPrompt = ""
     private val handler = Handler(Looper.getMainLooper())
-    private val timeout = Runnable { finish("timed_out") }
+    private val timeout = Runnable { pause("timed_out") }
 
-    fun start(newSteps: List<UssdStep>) {
-        check(status != "running") { "A USSD transaction is already running" }
+    fun start(newSteps: List<UssdStep>, reference: String, customer: String, value: String) {
+        check(!observing) { "A USSD transaction is already running" }
+        check(receipts?.getString("record", "").isNullOrEmpty()) { "Save the previous carrier result before starting another transaction" }
+        recordReference = reference
+        phone = customer
+        amount = value
+        referenceSubmitted = false
         steps = newSteps
         index = 0
         lastPrompt = ""
         status = "running"
         handler.postDelayed(timeout, 120_000)
+        onChanged?.invoke()
     }
 
     fun advance() {
         index++
-        if (index >= steps.size) finish("awaiting_authorization")
+        if (index >= steps.size) { referenceSubmitted = true; pause("awaiting_authorization") }
+    }
+
+    fun pause(newStatus: String) {
+        if (status == newStatus) return
+        status = newStatus
+        steps = emptyList()
+        onChanged?.invoke()
     }
 
     fun finish(newStatus: String) {
@@ -37,5 +76,10 @@ object UssdSession {
         steps = emptyList()
         index = 0
         lastPrompt = ""
+        recordReference = ""
+        phone = ""
+        amount = ""
+        referenceSubmitted = false
+        onChanged?.invoke()
     }
 }

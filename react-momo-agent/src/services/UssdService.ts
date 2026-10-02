@@ -1,12 +1,19 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { PluginListenerHandle } from '@capacitor/core';
 import { emptyProfiles, transactionFields, upgradeMtnProfile, validateProfile, USSD_NETWORKS } from './ussdProfiles';
 import type { UssdAction, UssdNetwork, UssdProfiles, UssdStep, UssdProfile } from './ussdProfiles';
 
-export type UssdStatus = 'idle' | 'running' | 'awaiting_authorization' | 'needs_attention' | 'timed_out' | 'stopped';
+export type UssdStatus = 'idle' | 'running' | 'awaiting_authorization' | 'needs_attention' | 'timed_out' | 'stopped' | 'successful' | 'failed';
+export interface UssdSnapshot { status: UssdStatus; accessibilityEnabled: boolean; recordReference?: string; outcome?: string }
+export interface SimPreference { configured: boolean; label: string }
 interface AgentUssdPlugin {
-  start(options: { code: string; phone: string; amount: string; reference: string; steps: UssdStep[] }): Promise<{ status: UssdStatus }>;
-  getStatus(): Promise<{ status: UssdStatus; accessibilityEnabled: boolean }>;
-  stop(): Promise<void>;
+  start(options: { code: string; network: string; phone: string; amount: string; reference: string; recordReference: string; steps: UssdStep[] }): Promise<{ status: UssdStatus }>;
+  getSimPreference(options: { network: string }): Promise<SimPreference>;
+  chooseSim(options: { network: string }): Promise<SimPreference>;
+  getStatus(): Promise<UssdSnapshot>;
+  addListener(event: 'statusChanged', callback: (snapshot: UssdSnapshot) => void): Promise<PluginListenerHandle>;
+  acknowledgeResult(options: { recordReference: string }): Promise<void>;
+  stop(): Promise<UssdSnapshot>;
   openAccessibilitySettings(): Promise<void>;
 }
 const native = registerPlugin<AgentUssdPlugin>('AgentUssd');
@@ -15,7 +22,9 @@ const storageKey = 'easoft_ussd_profiles_v1';
 export const USSD_STATUS_MESSAGES: Record<UssdStatus, string> = {
   idle: 'USSD assistance is ready.',
   running: 'Entering the configured USSD steps. Complete carrier confirmation and PIN on your phone when prompted.',
-  awaiting_authorization: 'Automatic entry has stopped. Complete confirmation and PIN in the carrier prompt, then verify the result.',
+  awaiting_authorization: 'Enter your PIN and complete carrier confirmation. The app is watching for the transaction result.',
+  successful: 'Carrier success detected. Saving the transaction automatically…',
+  failed: 'Carrier failure detected. Recording it automatically; balances stay unchanged.',
   needs_attention: 'The phone menu did not match the configured steps. Automatic entry stopped. Complete or cancel the session on your phone.',
   timed_out: 'Automatic entry timed out. Check the carrier result before retrying or recording anything.',
   stopped: 'Automatic entry stopped. Check or cancel the carrier session on your phone.'
@@ -59,10 +68,14 @@ export class UssdService {
     const profile = this.loadProfiles()[network as UssdNetwork][action];
     if (!profile.code || !profile.menu) throw new Error(`Set up the verified ${network} ${action === 'CASH_IN' ? 'cash-in' : 'cash-out'} menu in Settings → Android USSD first.`);
     const steps = validateProfile(profile, action);
-    return native.start({ code: profile.code.trim(), steps, ...transactionFields(phone, pesewas, reference) });
+    return native.start({ code: profile.code.trim(), network, steps, recordReference: reference, ...transactionFields(phone, pesewas, reference) });
   }
 
   static getStatus() { return native.getStatus(); }
+  static getSimPreference(network: string) { return native.getSimPreference({ network }); }
+  static chooseSim(network: string) { return native.chooseSim({ network }); }
+  static onStatus(callback: (snapshot: UssdSnapshot) => void) { return native.addListener('statusChanged', callback); }
+  static acknowledgeResult(recordReference: string) { return native.acknowledgeResult({ recordReference }); }
   static openSettings() { return native.openAccessibilitySettings(); }
-  static async stop() { if (this.isAndroid()) await native.stop(); }
+  static async stop() { if (this.isAndroid()) return native.stop(); }
 }

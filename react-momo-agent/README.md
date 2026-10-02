@@ -58,7 +58,9 @@ enter configured menu options, the customer number twice, amount, and last-four-
 transaction confirmation, a PIN/password field, an unexpected menu, or a two-minute timeout.
 USSD remains in Android's carrier dialogs, which may remain visible during entry.
 The app never automatically treats menu submission as a successful payment.
-After completing authorization, verify the carrier result and record it in the app.
+After authorization, explicit terminal success/failure labels are recognized and
+saved automatically. Success requires the customer number and amount to match
+the current transaction. Unclear receipts stay pending for manual review.
 There is no Hubtel or provider API integration and no automatic SMS receipt verification.
 
 ## Android USSD setup
@@ -80,17 +82,37 @@ There is no Hubtel or provider API integration and no automatic SMS receipt veri
    profile before final transaction confirmation and PIN entry; never store a PIN.
 5. Save each profile separately, then enable EA-Soft USSD assistance using the
    Accessibility settings button. Android will request Phone permission on first use.
-6. Start a cash-in/cash-out from the app. If Android asks for a SIM, select the
-   matching agent SIM. Choose a default calling SIM in Android settings to avoid
-   the chooser on subsequent runs where supported.
+6. Start a cash-in/cash-out. The first use for each network asks you to choose
+   your agent SIM, even on a phone with a default calling SIM. The app remembers
+   the phone account and passes it to Android for future USSD calls. Change it in
+   Settings → Android USSD → Choose / change agent SIM. An unavailable or replaced
+   SIM requires a fresh choice. Phone access is requested to list active SIMs;
+   on supported Android versions this includes `READ_PHONE_NUMBERS`, required
+   for phone-account metadata even though the app never reads the number field.
+   the app does not read the SIM phone number. Older devices may show line/carrier
+   labels instead of physical slot numbers, and some dialers may still ask for a SIM.
 
 Customer number prefixes suggest the network, with a manual override for the
 actual agent SIM. International Ghana numbers are converted to local format for
 the USSD reply. For customer 0241234567, the USSD reference is 4567 (leading zeros
 are preserved). It is retained with the SQLite transaction. A separate unique EA
 record ID prevents repeated transactions for one customer from colliding.
-After PIN and carrier confirmation, tap **Verified successful — Save**. No result
-is inferred from opening USSD or submitting menu replies.
+After PIN and carrier confirmation, a recognized result is saved automatically,
+without selecting successful/failed. A native receipt containing only outcome and
+unique record ID survives app restarts until the SQLite save is acknowledged.
+Unknown wording, timeout, or a receipt without matching success details stays
+pending; use **Carrier result not recognized — review** after checking the carrier.
+No result is inferred from opening USSD or submitting menu replies. Android requires
+enabling accessibility assistance manually once; starting a transaction opens setup
+when needed. Afterwards assistance starts with each transaction. Native status
+events update the app immediately, with a 400 ms polling fallback and 40 ms
+accessibility event coalescing; carrier network response time is outside app control.
+
+Valid customer numbers are remembered automatically when leaving the number field
+or starting a transaction. Stored numbers and existing transaction customers appear
+as suggestions while typing, with recent numbers shown first. Selecting a suggestion
+fills the number, detects its network, and focuses the amount field. Numbers stay in
+the local SQLite database, are included in backups, and are cleared by resetting data.
 
 On Android, the SQLite bridge writes settings, transactions, adjustments, closings,
 and ledger rows in one SQL transaction. A unique constraint prevents duplicate

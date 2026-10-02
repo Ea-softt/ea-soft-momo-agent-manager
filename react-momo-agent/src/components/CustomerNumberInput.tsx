@@ -1,0 +1,42 @@
+import { useState } from 'react';
+import { customerSuggestions } from '../utils/customerNumbers';
+
+export function CustomerNumberInput({ value, numbers, onChange, onSelect, onRemember }: {
+  value: string; numbers: string[]; onChange: (phone: string) => void;
+  onSelect: () => void; onRemember: (phone: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(-1);
+  const suggestions = customerSuggestions(numbers, value);
+  const visible = open && suggestions.length > 0;
+  const select = (phone: string) => {
+    onChange(phone); onRemember(phone); setOpen(false); setHighlight(-1); onSelect();
+  };
+  return <div style={{ marginBottom: '14px' }} onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setOpen(false); onRemember(value); }
+  }}>
+    <label htmlFor="customer-phone" style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Customer Phone Number</label>
+    <input id="customer-phone" type="tel" inputMode="tel" autoComplete="off" placeholder="024 123 4567"
+      value={value} role="combobox" aria-autocomplete="list" aria-expanded={visible} aria-controls="saved-customer-numbers"
+      aria-activedescendant={visible && highlight >= 0 ? `saved-phone-${suggestions[highlight]}` : undefined}
+      onFocus={() => { setOpen(true); setHighlight(-1); }}
+      onChange={event => { onChange(event.target.value); setOpen(true); setHighlight(-1); }}
+      onKeyDown={event => {
+        if (event.key === 'Escape') { setOpen(false); setHighlight(-1); }
+        if (event.key === 'ArrowDown' && suggestions.length) { event.preventDefault(); setOpen(true); setHighlight(index => Math.min(index + 1, suggestions.length - 1)); }
+        if (event.key === 'ArrowUp' && visible) { event.preventDefault(); setHighlight(index => Math.max(0, index - 1)); }
+        if (event.key === 'Enter' && visible && highlight >= 0) { event.preventDefault(); select(suggestions[highlight]); }
+      }}
+      style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #ccc', fontSize: '16px' }} />
+    {visible && <>
+      <p style={{ margin: '6px 0 4px', fontSize: '12px', color: '#5f6368' }}>Saved customers — select a number</p>
+      <ul id="saved-customer-numbers" role="listbox" aria-label="Saved customer numbers" style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '132px', overflowY: 'auto', border: '1px solid #ddd', borderRadius: '8px' }}>
+        {suggestions.map((phone, index) => <li key={phone} role="presentation">
+          <button id={`saved-phone-${phone}`} type="button" role="option" aria-selected={highlight === index}
+            onMouseDown={event => event.preventDefault()} onClick={() => select(phone)}
+            style={{ width: '100%', padding: '10px', textAlign: 'left', color: '#0a2540', background: highlight === index ? '#e8f0fe' : '#fff', border: 'none', cursor: 'pointer', fontSize: '16px' }}>{phone}</button>
+        </li>)}
+      </ul>
+    </>}
+  </div>;
+}

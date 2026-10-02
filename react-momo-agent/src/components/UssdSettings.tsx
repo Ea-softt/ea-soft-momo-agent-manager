@@ -9,6 +9,15 @@ export function UssdSettings() {
   const [profiles, setProfiles] = useState(UssdService.loadProfiles);
   const [message, setMessage] = useState('');
   const [enabled, setEnabled] = useState(false);
+  const [simLabel, setSimLabel] = useState('Not selected');
+  const [choosingSim, setChoosingSim] = useState(false);
+  useEffect(() => {
+    if (!UssdService.isAndroid()) return;
+    let alive = true;
+    setSimLabel('Not selected');
+    void UssdService.getSimPreference(network).then(result => { if (alive) setSimLabel(result.label); }).catch(() => {});
+    return () => { alive = false; };
+  }, [network]);
   useEffect(() => {
     if (!UssdService.isAndroid()) return;
     let alive = true;
@@ -49,7 +58,14 @@ export function UssdSettings() {
       catch (error) { setMessage(error instanceof Error ? error.message : 'Could not save settings.'); }
     }} style={{ ...inputStyle, background: '#0a2540', color: '#fff' }}>Save USSD settings</button>
     {UssdService.isAndroid() ? <>
-      <p style={{ fontSize: '13px', margin: '10px 0' }}>USSD assistance: {enabled ? 'enabled' : 'disabled'}. Enabling it lets this app read phone menu labels and enter your configured replies during a transaction you start. It does not read PIN fields or save screen contents.</p>
+      <p style={{ fontSize: '13px', margin: '10px 0' }}>{network} agent SIM: <b>{simLabel}</b>. Choose it on the first transaction; the app remembers it for this network.</p>
+      <button style={inputStyle} disabled={choosingSim} onClick={async () => {
+        setChoosingSim(true);
+        try { const selection = await UssdService.chooseSim(network); setSimLabel(selection.label); setMessage(`${network} agent SIM saved.`); }
+        catch (error) { setMessage(error instanceof Error ? error.message : 'Could not choose SIM.'); }
+        finally { setChoosingSim(false); }
+      }}>{choosingSim ? 'Choosing SIM…' : 'Choose / change agent SIM'}</button>
+      <p style={{ fontSize: '13px', margin: '10px 0' }}>USSD assistance: {enabled ? 'enabled — starts automatically with each transaction' : 'enable once in Android settings'}. It enters the number, amount and reference, then recognizes clear carrier results for automatic recording. PIN fields and screen contents are never saved.</p>
       <button style={inputStyle} onClick={() => UssdService.openSettings().catch(error => setMessage(error.message))}>Open Android Accessibility settings</button>
     </> : <p style={{ fontSize: '13px', margin: '10px 0' }}>USSD automation runs in the installed Android app. It is unavailable in the browser and on iPhone.</p>}
     {message && <p role="status" style={{ marginTop: '10px' }}>{message}</p>}
