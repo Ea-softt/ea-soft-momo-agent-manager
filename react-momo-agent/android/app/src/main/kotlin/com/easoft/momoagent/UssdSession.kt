@@ -20,6 +20,9 @@ object UssdSession {
         private set
     var referenceSubmitted = false
         private set
+    var authorizationSeen = false
+        private set
+    fun observeAuthorization() { authorizationSeen = true; pause("awaiting_authorization") }
     val observing get() = status in setOf("running", "awaiting_authorization", "needs_attention", "timed_out") && recordReference.isNotEmpty()
     fun initialize(context: Context) { receipts = context.getSharedPreferences("ussd_result", Context.MODE_PRIVATE) }
     fun snapshot(): JSObject = JSObject().put("status", status)
@@ -50,6 +53,7 @@ object UssdSession {
         phone = customer
         amount = value
         referenceSubmitted = false
+        authorizationSeen = false
         steps = newSteps
         index = 0
         lastPrompt = ""
@@ -80,6 +84,7 @@ object UssdSession {
         phone = ""
         amount = ""
         referenceSubmitted = false
+        authorizationSeen = false
         onChanged?.invoke()
     }
 }

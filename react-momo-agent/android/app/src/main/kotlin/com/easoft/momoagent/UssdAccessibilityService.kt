@@ -32,19 +32,24 @@ class UssdAccessibilityService : AccessibilityService() {
         visit(root)
         // Check protected fields before reading any text. Never read editable values.
         if (nodes.any { it.isPassword && it.isVisibleToUser }) {
-            UssdSession.pause("awaiting_authorization")
+            UssdSession.observeAuthorization()
             return
         }
         val prompt = nodes.filter { it.isVisibleToUser && !it.isEditable && it.className?.toString() != "android.widget.EditText" }
             .mapNotNull { it.text?.toString() }.joinToString("\n")
         val inputs = nodes.filter { it.isEditable && it.isEnabled && it.isVisibleToUser }
-        val isDialog = nodes.any { it.isClickable && it.isVisibleToUser && it.text?.toString()?.trim()?.lowercase() in setOf("cancel", "dismiss", "ok") }
+        if (UssdSession.referenceSubmitted && Regex("\\b(pin|password|passcode)\\b", RegexOption.IGNORE_CASE).containsMatchIn(prompt) && inputs.isNotEmpty()) {
+            UssdSession.observeAuthorization()
+            return
+        }
+        val isDialog = nodes.any { it.isClickable && it.isVisibleToUser && it.text?.toString()?.trim()?.lowercase() in setOf("cancel", "dismiss", "ok", "close", "done") }
         if (inputs.isEmpty() && isDialog && UssdSession.index > 0) {
-            val outcome = UssdResultPolicy.outcome(prompt, UssdSession.phone, UssdSession.amount, UssdSession.referenceSubmitted)
+            val outcome = UssdResultPolicy.outcome(prompt, UssdSession.phone, UssdSession.amount, UssdSession.referenceSubmitted, UssdSession.authorizationSeen)
             if (outcome != null) {
                 try { UssdSession.complete(outcome) } catch (_: Exception) { UssdSession.pause("needs_attention") }
                 return
             }
+            if (UssdSession.authorizationSeen) UssdSession.pause("needs_attention")
         }
         // Continue observing terminal results after PIN hand-off; never enter anything then.
         if (UssdSession.status != "running") return
@@ -55,30 +60,30 @@ class UssdAccessibilityService : AccessibilityService() {
             return
         }
         if (inputs.isEmpty()) return // The carrier may still be loading.
-        if (inputs.size != 1) { UssdSession.finish("needs_attention"); return }
+        if (inputs.size != 1) { UssdSession.pause("needs_attention"); return }
         // USSD reply dialogs have a cancel/dismiss action; ordinary dialer fields must not be filled.
         if (nodes.none { it.isClickable && it.isVisibleToUser && it.text?.toString()?.trim()?.lowercase() in setOf("cancel", "dismiss") }) {
-            UssdSession.finish("needs_attention")
+            UssdSession.pause("needs_attention")
             return
         }
         if (!UssdFlowPolicy.mayReply(prompt, step.prompt, false, step.confirmPhone, step.replyKind)) {
-            UssdSession.finish("needs_attention")
+            UssdSession.pause("needs_attention")
             return
         }
         val button = nodes.firstOrNull {
             it.isClickable && it.isEnabled && it.isVisibleToUser &&
                 it.text?.toString()?.trim()?.lowercase() in setOf("send", "reply", "next", "ok")
         }
-        if (button == null) { UssdSession.finish("needs_attention"); return }
+        if (button == null) { UssdSession.pause("needs_attention"); return }
         UssdSession.lastPrompt = prompt
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, step.reply) }
         if (!inputs.single().performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-            UssdSession.finish("needs_attention")
+            UssdSession.pause("needs_attention")
             return
         }
         // Prevent duplicate events from submitting a step twice.
         if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            UssdSession.finish("needs_attention")
+            UssdSession.pause("needs_attention")
             return
         }
         UssdSession.advance()

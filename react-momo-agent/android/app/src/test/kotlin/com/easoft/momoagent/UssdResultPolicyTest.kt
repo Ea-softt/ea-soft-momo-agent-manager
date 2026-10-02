@@ -19,6 +19,34 @@ class UssdResultPolicyTest {
     @Test fun explicitFailuresDoNotRequireReferenceSubmission() {
         for (message in listOf("Transaction failed", "Transaction declined", "Insufficient funds", "Incorrect Merchant PIN")) assertEquals("FAILED", result(message, false))
     }
+    @Test fun receiptsWithDetailsBeforeTheirSuccessStatementAreRecognized() {
+        assertEquals("SUCCESSFUL", result("Cash out of GHS 100.01 from 0241234567 was successful"))
+        assertEquals("SUCCESSFUL", result("You have successfully deposited GHS 100.01 to 0241234567"))
+        assertEquals("FAILED", result("Withdrawal was unsuccessful"))
+        assertEquals("FAILED", result("Transaction was not successful"))
+    }
+    @Test fun shortReceiptsRequireObservedAuthorizationAndCannotOverrideConflictingDetails() {
+        fun authorized(text: String, submitted: Boolean = true) = UssdResultPolicy.outcome(text, "0241234567", "100.01", submitted, true)
+        assertEquals("SUCCESSFUL", authorized("Transaction successful"))
+        assertNull(authorized("Transaction successful", false))
+        assertNull(authorized("Transaction successful. 0249999999. GHS 100.01"))
+        assertNull(authorized("Transaction successful. 0241234567. GHS 100.02"))
+        assertNull(authorized("Transaction successful. GHS 100.011"))
+        assertNull(authorized("You could not successfully withdraw GHS 100.01"))
+        assertNull(authorized("You have not successfully paid GHS 100.01"))
+        for (text in listOf("Login successful", "Request submitted successfully", "Transaction pending", "Connection timed out", "Transaction will be successful", "Transaction successful?")) assertNull(authorized(text))
+    }
+    @Test fun mtnMadeForReceiptsIgnoreBalancesFeesAndPromotionalText() {
+        val cashIn = "Cash In made for GHS 50.00 to CUSTOMER NAME. Current Balance: GHS 15880.09 Available Balance: GHS 15880.09. Financial Transaction Id: 90671672776. TRANSACTION FEE IS 0. Buy airtime from your MoMo wallet and enjoy 100% bonus."
+        val cashOut = "Cash Out made for GHS 45.00 for CUSTOMER NAME.Current Balance GHS 15988.11 Available Balance GHS 15988.11.Financial Transaction ID: 90546351617.Transaction fee is GHS 0.00. Buy airtime from your MoMo wallet and enjoy 100% bonus."
+        assertEquals("SUCCESSFUL", UssdResultPolicy.outcome(cashIn, "0241234567", "50.00", true, true))
+        assertEquals("SUCCESSFUL", UssdResultPolicy.outcome(cashOut, "0241234567", "45.00", true, true))
+        assertNull(UssdResultPolicy.outcome(cashIn, "0241234567", "50.00", true, false))
+        assertNull(UssdResultPolicy.outcome(cashIn, "0241234567", "50.00", false, true))
+        assertNull(UssdResultPolicy.outcome(cashIn, "0241234567", "15880.09", true, true))
+        assertNull(UssdResultPolicy.outcome(cashOut, "0241234567", "0.00", true, true))
+        assertNull(UssdResultPolicy.outcome(cashIn.replace("Financial Transaction Id: 90671672776.", ""), "0241234567", "50.00", true, true))
+    }
     @Test fun menusRequestsAmbiguousResultsAndTimeoutsAreNeverSuccessOrFailure() {
         for (message in listOf("Enter PIN", "Confirm amount GHS 100.01", "Request submitted successfully", "Login successful", "Connection timed out", "Processing transaction", "Transaction successful? 0241234567 GHS 100.01", "Transaction successful but transaction failed. 0241234567 GHS 100.01")) assertNull(result(message))
     }

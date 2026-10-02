@@ -30,8 +30,8 @@ export function UssdSettings() {
   const update = (field: 'code' | 'menu', value: string) => setProfiles(current => ({
     ...current, [network]: { ...current[network], [action]: { ...current[network][action], [field]: value } }
   }));
-  const inputStyle = { width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #ccc', marginTop: '6px' };
-  return <section style={{ background: '#fff', color: '#000', padding: '20px', borderRadius: '16px', border: '1px solid #e0e0e0' }}>
+  const inputStyle = { width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid var(--border)', marginTop: '6px' };
+  return <section style={{ background: 'var(--surface)', color: 'var(--text)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border)' }}>
     <h3>Android USSD</h3>
     <p style={{ margin: '10px 0', fontSize: '13px' }}>MTN uses *171#: cash-in option 3 or cash-out option 2, option 1 for Mobile Money User, customer number twice, amount, then the last four customer-number digits as reference. Adjust prompt labels if your phone displays different wording.</p>
     <p style={{ margin: '10px 0', fontSize: '13px' }}>Set up the exact agent menu for each network and transaction. Select the matching agent SIM when Android asks. Automatic entry stops before confirmation and PIN; you enter those in the carrier prompt.</p>

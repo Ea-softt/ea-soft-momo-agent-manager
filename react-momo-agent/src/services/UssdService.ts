@@ -25,7 +25,7 @@ export const USSD_STATUS_MESSAGES: Record<UssdStatus, string> = {
   awaiting_authorization: 'Enter your PIN and complete carrier confirmation. The app is watching for the transaction result.',
   successful: 'Carrier success detected. Saving the transaction automatically…',
   failed: 'Carrier failure detected. Recording it automatically; balances stay unchanged.',
-  needs_attention: 'The phone menu did not match the configured steps. Automatic entry stopped. Complete or cancel the session on your phone.',
+  needs_attention: 'Check the message on your phone. Complete any remaining carrier steps; if finished, select its result below. The app is still watching for the result.',
   timed_out: 'Automatic entry timed out. Check the carrier result before retrying or recording anything.',
   stopped: 'Automatic entry stopped. Check or cancel the carrier session on your phone.'
 };

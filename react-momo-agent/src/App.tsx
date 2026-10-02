@@ -28,11 +28,13 @@ import { clearPending, readPending, savePending } from './services/pendingTransa
 import type { PendingTransaction } from './services/pendingTransaction';
 import { matchedCarrierResult } from './services/carrierResult';
 import { CustomerNumberInput } from './components/CustomerNumberInput';
+import { Home, History, ClipboardCheck, Settings, Sun, Moon } from 'lucide-react';
 
 export default function App() {
   const [tab, setTab] = useState<'home' | 'transactions' | 'closing' | 'settings'>('home');
   const [balance, setBalance] = useState<Balance>(db.getBalance());
   const [settings, setSettings] = useState<AppSettings>(db.getSettings());
+  const [isDark, setIsDark] = useState(false);
   const [transactions, setTransactions] = useState<MomoTransaction[]>(db.getAllTransactions());
 
   // Search & Filtering State
@@ -60,7 +62,7 @@ export default function App() {
   const savingRef = useRef(false);
   const autoSavedRef = useRef('');
   const [carrierResult, setCarrierResult] = useState<{ recordReference?: string; outcome?: string }>({});
-  const [reviewResult, setReviewResult] = useState(false);
+
 
   // Pending Confirmation Prompt
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingTransaction | null>(() => {
@@ -129,14 +131,15 @@ export default function App() {
 
   // Sync theme
   useEffect(() => {
-    const isDark =
-      settings.themeMode === 'DARK' ||
-      (settings.themeMode === 'SYSTEM' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    if (isDark) {
-      document.body.classList.add('dark');
-    } else {
-      document.body.classList.remove('dark');
-    }
+    const preference = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const dark = settings.themeMode === 'DARK' || (settings.themeMode === 'SYSTEM' && preference.matches);
+      document.body.classList.toggle('dark', dark);
+      setIsDark(dark);
+    };
+    apply();
+    preference.addEventListener('change', apply);
+    return () => preference.removeEventListener('change', apply);
   }, [settings.themeMode]);
 
   // Filtered transactions
@@ -245,7 +248,7 @@ export default function App() {
     }
 
     setPendingConfirmation(pending);
-    setReviewResult(false);
+
 
     setActiveAction(null);
     setAmountInput('');
@@ -256,7 +259,7 @@ export default function App() {
   // Complete Transaction Confirmation
   const handleCompleteConfirmation = async (status: TransactionStatus) => {
     if (!pendingConfirmation || savingRef.current) return;
-    if (pendingConfirmation.ussdStarted && ussdStatus === 'running') return;
+
     const detected = matchedCarrierResult(carrierResult, pendingConfirmation.reference);
     if (detected) status = detected;
     savingRef.current = true;
@@ -359,7 +362,7 @@ export default function App() {
   };
 
   return (
-    <div style={{ maxWidth: '900px', margin: '0 auto', minHeight: '100vh', display: 'flex', flexDirection: 'column', padding: '16px' }}>
+    <div className="app-shell" style={{ maxWidth: '900px', margin: '0 auto', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       {/* Toast Notification */}
       {toastMessage && (
         <div style={{
@@ -382,60 +385,10 @@ export default function App() {
       {/* App Header */}
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
-          <h1 style={{ fontSize: '22px', fontWeight: '800', color: '#0a2540' }}>EA-Soft MoMo Agent Manager</h1>
-          <p style={{ fontSize: '13px', color: '#5f6368' }}>{settings.storeName} • Agent: {settings.agentName}</p>
-        </div>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <span style={{ fontSize: '10px', fontWeight: 'bold', padding: '4px 8px', borderRadius: '12px', background: '#e8f5e9', color: '#1b5e20' }}>
-            SQLITE OFFLINE
-          </span>
-          <button
-            onClick={() => {
-              const next: ThemeMode = settings.themeMode === 'DARK' ? 'LIGHT' : settings.themeMode === 'LIGHT' ? 'SYSTEM' : 'DARK';
-              void saveTheme(next);
-            }}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '8px',
-              border: '1px solid #ccc',
-              cursor: 'pointer',
-              background: 'transparent',
-              fontSize: '12px',
-              fontWeight: '600'
-            }}
-          >
-            {settings.themeMode === 'DARK' ? '🌙 Dark' : settings.themeMode === 'LIGHT' ? '☀️ Light' : '⚙️ Auto'}
-          </button>
+          <h1 style={{ fontSize: '22px', fontWeight: '800', color: 'var(--heading)' }}>EA-Soft MoMo Agent Manager</h1>
+          <p style={{ fontSize: '13px', color: 'var(--muted)' }}>{settings.storeName} • Agent: {settings.agentName}</p>
         </div>
       </header>
-
-      {/* Top Navigation Tabs */}
-      <nav style={{ display: 'flex', gap: '8px', marginBottom: '20px', background: '#eff2f7', padding: '6px', borderRadius: '14px' }}>
-        {[
-          { id: 'home', label: 'Home' },
-          { id: 'transactions', label: 'Transactions' },
-          { id: 'closing', label: 'Daily Closing' },
-          { id: 'settings', label: 'Settings & Backup' }
-        ].map(item => (
-          <button
-            key={item.id}
-            onClick={() => setTab(item.id as any)}
-            style={{
-              flex: 1,
-              padding: '10px 4px',
-              borderRadius: '10px',
-              border: 'none',
-              cursor: 'pointer',
-              fontWeight: tab === item.id ? '700' : '500',
-              background: tab === item.id ? '#0a2540' : 'transparent',
-              color: tab === item.id ? '#fff' : '#5f6368',
-              transition: 'all 0.2s'
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
 
       {/* TAB CONTENT: HOME */}
       {tab === 'home' && (
@@ -493,19 +446,19 @@ export default function App() {
           </div>
 
           {/* Today's Summary */}
-          <div style={{ background: '#fff', padding: '16px', borderRadius: '16px', border: '1px solid #e0e0e0' }}>
+          <div style={{ background: 'var(--surface)', padding: '16px', borderRadius: '16px', border: '1px solid var(--border)' }}>
             <h3 style={{ fontSize: '15px', fontWeight: 'bold', marginBottom: '12px' }}>Today's Summary</h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
               <div>
-                <span style={{ fontSize: '11px', color: '#5f6368' }}>Cash In Vol</span>
-                <p style={{ fontSize: '16px', fontWeight: 'bold', color: '#1b5e20' }}>{pesewasToGhc(todaySummary.cashIn)}</p>
+                <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Cash In Vol</span>
+                <p style={{ fontSize: '16px', fontWeight: 'bold', color: 'var(--success)' }}>{pesewasToGhc(todaySummary.cashIn)}</p>
               </div>
               <div>
-                <span style={{ fontSize: '11px', color: '#5f6368' }}>Cash Out Vol</span>
-                <p style={{ fontSize: '16px', fontWeight: 'bold', color: '#d84315' }}>{pesewasToGhc(todaySummary.cashOut)}</p>
+                <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Cash Out Vol</span>
+                <p style={{ fontSize: '16px', fontWeight: 'bold', color: 'var(--cash-out)' }}>{pesewasToGhc(todaySummary.cashOut)}</p>
               </div>
               <div>
-                <span style={{ fontSize: '11px', color: '#5f6368' }}>Transactions</span>
+                <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Transactions</span>
                 <p style={{ fontSize: '16px', fontWeight: 'bold' }}>{todaySummary.count}</p>
               </div>
             </div>
@@ -518,10 +471,10 @@ export default function App() {
               <div
                 key={tx.id}
                 style={{
-                  background: '#fff',
+                  background: 'var(--surface)',
                   padding: '12px',
                   borderRadius: '12px',
-                  border: '1px solid #e0e0e0',
+                  border: '1px solid var(--border)',
                   marginBottom: '8px',
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -530,13 +483,13 @@ export default function App() {
               >
                 <div>
                   <span style={{ fontWeight: 'bold', fontSize: '14px' }}>{tx.customerPhone} ({tx.provider})</span>
-                  <p style={{ fontSize: '11px', color: '#5f6368' }}>{tx.reference} • {formatTimeOnly(tx.createdAt)}</p>
+                  <p style={{ fontSize: '11px', color: 'var(--muted)' }}>{tx.reference} • {formatTimeOnly(tx.createdAt)}</p>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <p style={{ fontWeight: 'bold', color: tx.transactionType === 'CASH_IN' ? '#1b5e20' : '#d84315' }}>
+                  <p style={{ fontWeight: 'bold', color: tx.transactionType === 'CASH_IN' ? 'var(--success)' : 'var(--cash-out)' }}>
                     {tx.transactionType === 'CASH_IN' ? '+' : '-'} {pesewasToGhc(tx.amountPesewas)}
                   </p>
-                  <span style={{ fontSize: '10px', fontWeight: 'bold', padding: '2px 6px', borderRadius: '4px', background: tx.status === 'SUCCESSFUL' ? '#e8f5e9' : '#ffebee', color: tx.status === 'SUCCESSFUL' ? '#1b5e20' : '#c62828' }}>
+                  <span style={{ fontSize: '10px', fontWeight: 'bold', padding: '2px 6px', borderRadius: '4px', background: tx.status === 'SUCCESSFUL' ? 'var(--success-soft)' : 'var(--danger-soft)', color: tx.status === 'SUCCESSFUL' ? 'var(--success)' : 'var(--danger)' }}>
                     {tx.status}
                   </span>
                 </div>
@@ -559,7 +512,7 @@ export default function App() {
               width: '100%',
               padding: '12px',
               borderRadius: '12px',
-              border: '1px solid #ccc',
+              border: '1px solid var(--border)',
               fontSize: '14px'
             }}
           />
@@ -568,19 +521,19 @@ export default function App() {
           <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
             <button
               onClick={() => setTypeFilter(null)}
-              style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid #ccc', background: typeFilter === null ? '#0a2540' : '#fff', color: typeFilter === null ? '#fff' : '#000', cursor: 'pointer' }}
+              style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border)', background: typeFilter === null ? '#0a2540' : 'var(--surface)', color: typeFilter === null ? '#fff' : 'var(--text)', cursor: 'pointer' }}
             >
               All Types
             </button>
             <button
               onClick={() => setTypeFilter('CASH_IN')}
-              style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid #ccc', background: typeFilter === 'CASH_IN' ? '#1b5e20' : '#fff', color: typeFilter === 'CASH_IN' ? '#fff' : '#000', cursor: 'pointer' }}
+              style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border)', background: typeFilter === 'CASH_IN' ? '#1b5e20' : 'var(--surface)', color: typeFilter === 'CASH_IN' ? '#fff' : 'var(--text)', cursor: 'pointer' }}
             >
               Cash In
             </button>
             <button
               onClick={() => setTypeFilter('CASH_OUT')}
-              style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid #ccc', background: typeFilter === 'CASH_OUT' ? '#d84315' : '#fff', color: typeFilter === 'CASH_OUT' ? '#fff' : '#000', cursor: 'pointer' }}
+              style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border)', background: typeFilter === 'CASH_OUT' ? '#d84315' : 'var(--surface)', color: typeFilter === 'CASH_OUT' ? '#fff' : 'var(--text)', cursor: 'pointer' }}
             >
               Cash Out
             </button>
@@ -601,9 +554,9 @@ export default function App() {
                 style={{
                   padding: '6px 12px',
                   borderRadius: '20px',
-                  border: '1px solid #ccc',
-                  background: datePreset === preset ? '#e5a910' : '#fff',
-                  color: datePreset === preset ? '#000' : '#333',
+                  border: '1px solid var(--border)',
+                  background: datePreset === preset ? '#e5a910' : 'var(--surface)',
+                  color: datePreset === preset ? '#000' : 'var(--text)',
                   fontWeight: datePreset === preset ? 'bold' : 'normal',
                   cursor: 'pointer'
                 }}
@@ -614,7 +567,7 @@ export default function App() {
           </div>
 
           {/* Filter Summary Banner */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f1f3f4', padding: '10px 14px', borderRadius: '10px', fontSize: '13px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--surface-soft)', padding: '10px 14px', borderRadius: '10px', fontSize: '13px' }}>
             <span>Found <b>{filteredTransactions.length}</b> transactions</span>
             <span>Total Vol: <b>{pesewasToGhc(filteredTransactions.reduce((s, t) => s + (t.status === 'SUCCESSFUL' ? t.amountPesewas : 0), 0))}</b></span>
           </div>
@@ -622,16 +575,16 @@ export default function App() {
           {/* Transactions List */}
           <div>
             {filteredTransactions.length === 0 ? (
-              <p style={{ textAlign: 'center', padding: '40px', color: '#999' }}>No matching transactions found.</p>
+              <p style={{ textAlign: 'center', padding: '40px', color: 'var(--muted)' }}>No matching transactions found.</p>
             ) : (
               filteredTransactions.map(tx => (
                 <div
                   key={tx.id}
                   style={{
-                    background: '#fff',
+                    background: 'var(--surface)',
                     padding: '14px',
                     borderRadius: '12px',
-                    border: '1px solid #e0e0e0',
+                    border: '1px solid var(--border)',
                     marginBottom: '8px',
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -640,14 +593,14 @@ export default function App() {
                 >
                   <div>
                     <span style={{ fontWeight: 'bold', fontSize: '15px' }}>{tx.customerPhone} ({tx.provider})</span>
-                    <p style={{ fontSize: '12px', color: '#5f6368' }}>{tx.reference} • {formatDisplayDate(tx.createdAt)}</p>
-                    {tx.notes && <p style={{ fontSize: '11px', color: '#888' }}>Note: {tx.notes}</p>}
+                    <p style={{ fontSize: '12px', color: 'var(--muted)' }}>{tx.reference} • {formatDisplayDate(tx.createdAt)}</p>
+                    {tx.notes && <p style={{ fontSize: '11px', color: 'var(--muted)' }}>Note: {tx.notes}</p>}
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <p style={{ fontWeight: 'bold', fontSize: '16px', color: tx.transactionType === 'CASH_IN' ? '#1b5e20' : '#d84315' }}>
+                    <p style={{ fontWeight: 'bold', fontSize: '16px', color: tx.transactionType === 'CASH_IN' ? 'var(--success)' : 'var(--cash-out)' }}>
                       {tx.transactionType === 'CASH_IN' ? '+' : '-'} {pesewasToGhc(tx.amountPesewas)}
                     </p>
-                    <span style={{ fontSize: '10px', fontWeight: 'bold', padding: '3px 8px', borderRadius: '4px', background: tx.status === 'SUCCESSFUL' ? '#e8f5e9' : '#ffebee', color: tx.status === 'SUCCESSFUL' ? '#1b5e20' : '#c62828' }}>
+                    <span style={{ fontSize: '10px', fontWeight: 'bold', padding: '3px 8px', borderRadius: '4px', background: tx.status === 'SUCCESSFUL' ? 'var(--success-soft)' : 'var(--danger-soft)', color: tx.status === 'SUCCESSFUL' ? 'var(--success)' : 'var(--danger)' }}>
                       {tx.status}
                     </span>
                   </div>
@@ -660,9 +613,9 @@ export default function App() {
 
       {/* TAB CONTENT: DAILY CLOSING */}
       {tab === 'closing' && (
-        <div style={{ background: '#fff', padding: '20px', borderRadius: '16px', border: '1px solid #e0e0e0' }}>
+        <div style={{ background: 'var(--surface)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border)' }}>
           <h2 style={{ fontSize: '18px', fontWeight: 'bold', marginBottom: '10px' }}>Daily Reconciliation & Closing</h2>
-          <p style={{ fontSize: '13px', color: '#5f6368', marginBottom: '16px' }}>Count your cash and check SIM float for {todayDateString()}.</p>
+          <p style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '16px' }}>Count your cash and check SIM float for {todayDateString()}.</p>
 
           <div style={{ marginBottom: '16px' }}>
             <label style={{ display: 'block', fontWeight: 'bold', fontSize: '14px', marginBottom: '6px' }}>
@@ -673,7 +626,7 @@ export default function App() {
               placeholder={pesewasToGhc(balance.cashPesewas, false)}
               value={countedCashText}
               onChange={e => setCountedCashText(e.target.value)}
-              style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #ccc' }}
+              style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid var(--border)' }}
             />
           </div>
 
@@ -686,7 +639,7 @@ export default function App() {
               placeholder={pesewasToGhc(balance.floatPesewas, false)}
               value={countedFloatText}
               onChange={e => setCountedFloatText(e.target.value)}
-              style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #ccc' }}
+              style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid var(--border)' }}
             />
           </div>
 
@@ -697,7 +650,7 @@ export default function App() {
               placeholder="e.g. Reconciled with drawer"
               value={closingNotes}
               onChange={e => setClosingNotes(e.target.value)}
-              style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #ccc' }}
+              style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid var(--border)' }}
             />
           </div>
 
@@ -713,7 +666,7 @@ export default function App() {
               });
               if (!result.success) { showToast(result.error || 'Could not save closing.'); return; }
               refreshData();
-              showToast('📋 Daily Closing recorded successfully in SQLite!');
+              showToast('📋 Daily closing saved successfully!');
               setTab('home');
             }}
             style={{ width: '100%', padding: '14px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', cursor: 'pointer', fontSize: '16px' }}
@@ -728,10 +681,10 @@ export default function App() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <UssdSettings />
           {/* Backup & Restore Box */}
-          <div style={{ background: '#fff', padding: '20px', borderRadius: '16px', border: '1px solid #e0e0e0' }}>
+          <div style={{ background: 'var(--surface)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border)' }}>
             <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '6px' }}>💾 Backup & Restore Database</h3>
-            <p style={{ fontSize: '13px', color: '#5f6368', marginBottom: '14px' }}>
-              Export full SQLite database to a JSON file on Windows PC or Mobile, and restore it anytime.
+            <p style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '14px' }}>
+              Download a backup of your records and restore it anytime.
             </p>
 
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -739,7 +692,7 @@ export default function App() {
                 onClick={handleExportBackup}
                 style={{ padding: '12px 18px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer' }}
               >
-                📥 Download SQLite Backup (.json)
+                📥 Download Backup (.json)
               </button>
               <label
                 style={{
@@ -759,7 +712,7 @@ export default function App() {
           </div>
 
           {/* Theme Settings Box */}
-          <div style={{ background: '#fff', padding: '20px', borderRadius: '16px', border: '1px solid #e0e0e0' }}>
+          <div style={{ background: 'var(--surface)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border)' }}>
             <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '6px' }}>🎨 Theme Appearance</h3>
             <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
               {(['LIGHT', 'DARK', 'SYSTEM'] as ThemeMode[]).map(mode => (
@@ -770,9 +723,9 @@ export default function App() {
                     flex: 1,
                     padding: '12px',
                     borderRadius: '10px',
-                    border: '1px solid #ccc',
-                    background: settings.themeMode === mode ? '#0a2540' : '#fff',
-                    color: settings.themeMode === mode ? '#fff' : '#000',
+                    border: '1px solid var(--border)',
+                    background: settings.themeMode === mode ? '#0a2540' : 'var(--surface)',
+                    color: settings.themeMode === mode ? '#fff' : 'var(--text)',
                     fontWeight: 'bold',
                     cursor: 'pointer'
                   }}
@@ -786,14 +739,14 @@ export default function App() {
           {/* Reset All Data */}
           <button
             onClick={async () => {
-              if (window.confirm('Are you sure you want to reset all data in SQLite? Export a backup first.')) {
+              if (window.confirm('Are you sure you want to reset all your records? Export a backup first.')) {
                 try { await db.resetAllData(); }
                 catch (error) { showToast(error instanceof Error ? error.message : 'Could not reset data.'); return; }
                 refreshData();
                 showToast('All data has been reset.');
               }
             }}
-            style={{ padding: '12px', background: 'transparent', color: '#c62828', border: '1px solid #c62828', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}
+            style={{ padding: '12px', background: 'transparent', color: 'var(--danger)', border: '1px solid var(--danger)', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}
           >
             ⚠️ Reset Local Database
           </button>
@@ -803,7 +756,7 @@ export default function App() {
       {/* MODAL: CASH IN / CASH OUT FORM */}
       {activeAction && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
-          <div style={{ background: '#fff', width: '100%', maxWidth: '450px', maxHeight: '90dvh', overflowY: 'auto', padding: '24px', borderRadius: '20px', color: '#000' }}>
+          <div style={{ background: 'var(--surface)', width: '100%', maxWidth: '450px', maxHeight: '90dvh', overflowY: 'auto', padding: '24px', borderRadius: '20px', color: 'var(--text)' }}>
             <h2 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '14px' }}>
               {activeAction === 'CASH_IN' ? '📥 Record Cash In (Deposit)' : '📤 Record Cash Out (Withdrawal)'}
             </h2>
@@ -820,7 +773,7 @@ export default function App() {
                 placeholder="0.00"
                 value={amountInput}
                 onChange={e => setAmountInput(e.target.value)}
-                style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #ccc', fontSize: '20px', fontWeight: 'bold' }}
+                style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '20px', fontWeight: 'bold' }}
               />
               <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
                 {PRESET_AMOUNTS_CEDIS.map(amt => (
@@ -831,7 +784,7 @@ export default function App() {
                       const cur = ghcInputToPesewas(amountInput);
                       setAmountInput(((cur + amt * 100) / 100).toString());
                     }}
-                    style={{ padding: '4px 8px', borderRadius: '12px', border: '1px solid #ccc', background: '#f1f3f4', cursor: 'pointer', fontSize: '11px' }}
+                    style={{ padding: '4px 8px', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--surface-soft)', cursor: 'pointer', fontSize: '11px' }}
                   >
                     +GH₵ {amt}
                   </button>
@@ -851,9 +804,9 @@ export default function App() {
                       flex: 1,
                       padding: '8px',
                       borderRadius: '8px',
-                      border: '1px solid #ccc',
-                      background: providerInput === p ? '#0a2540' : '#fff',
-                      color: providerInput === p ? '#fff' : '#000',
+                      border: '1px solid var(--border)',
+                      background: providerInput === p ? '#0a2540' : 'var(--surface)',
+                      color: providerInput === p ? '#fff' : 'var(--text)',
                       fontWeight: 'bold',
                       cursor: 'pointer'
                     }}
@@ -887,7 +840,7 @@ export default function App() {
               <button
                 onClick={() => setActiveAction(null)}
                 disabled={startingUssd}
-                style={{ padding: '10px', background: 'transparent', color: '#555', border: 'none', cursor: 'pointer' }}
+                style={{ padding: '10px', background: 'transparent', color: 'var(--muted)', border: 'none', cursor: 'pointer' }}
               >
                 Cancel
               </button>
@@ -896,42 +849,61 @@ export default function App() {
         </div>
       )}
 
+      <nav className="bottom-menu" aria-label="Main menu">
+        {([
+          { id: 'home', label: 'Home', icon: Home },
+          { id: 'transactions', label: 'History', icon: History },
+          { id: 'closing', label: 'Closing', icon: ClipboardCheck },
+          { id: 'settings', label: 'Settings', icon: Settings }
+        ] as const).map(item => (
+          <button key={item.id} type="button" className="menu-item"
+            aria-current={tab === item.id ? 'page' : undefined}
+            onClick={() => setTab(item.id)}>
+            <item.icon size={22} aria-hidden="true" />
+            <span>{item.label}</span>
+          </button>
+        ))}
+        <button type="button" className="menu-item"
+          aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
+          onClick={() => void saveTheme(isDark ? 'LIGHT' : 'DARK')}>
+          {isDark ? <Sun size={22} aria-hidden="true" /> : <Moon size={22} aria-hidden="true" />}
+          <span>{isDark ? 'Light' : 'Dark'}</span>
+        </button>
+      </nav>
+
       {/* MODAL: WAS THE TRANSACTION SUCCESSFUL? */}
       {pendingConfirmation && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: '16px' }}>
-          <div style={{ background: '#fff', width: '100%', maxWidth: '420px', padding: '24px', borderRadius: '20px', textAlign: 'center', color: '#000' }}>
-            <h2 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>{pendingConfirmation.ussdStarted ? 'Transaction in progress' : 'Record carrier result'}</h2>
-            <p style={{ fontSize: '13px', color: '#5f6368', marginBottom: '16px' }}>{pendingConfirmation.ussdStarted ? 'Complete your PIN on the phone. A recognized carrier result is saved automatically.' : 'Verify the carrier result before recording it.'}</p>
+          <div style={{ background: 'var(--surface)', width: '100%', maxWidth: '420px', padding: '24px', borderRadius: '20px', textAlign: 'center', color: 'var(--text)' }}>
+            <h2 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>Carrier result</h2>
+            <p style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '16px' }}>{pendingConfirmation.ussdStarted ? 'Enter your PIN on the phone. The carrier result saves automatically. If the carrier has finished and this screen remains, select its result below.' : 'Verify the carrier result before recording it.'}</p>
             {pendingConfirmation.ussdStarted && <div role="status" style={{ marginBottom: '16px', fontSize: '13px' }}>
               <p>{USSD_STATUS_MESSAGES[ussdStatus]}</p>
-              {ussdStatus === 'running' && <button onClick={async () => {
-                try { await UssdService.stop(); setUssdStatus('stopped'); }
-                catch { showToast('Could not stop automatic entry. Cancel the carrier session on your phone.'); }
-              }}>Stop automatic entry</button>}
+
             </div>}
 
-            <div style={{ background: '#f8f9fc', padding: '14px', borderRadius: '12px', textAlign: 'left', marginBottom: '16px', fontSize: '13px' }}>
+            <div style={{ background: 'var(--surface-soft)', padding: '14px', borderRadius: '12px', textAlign: 'left', marginBottom: '16px', fontSize: '13px' }}>
               <p><b>Type:</b> {pendingConfirmation.type}</p>
               <p><b>Customer:</b> {pendingConfirmation.phone} ({pendingConfirmation.provider})</p>
-              <p><b>Amount:</b> <span style={{ fontSize: '16px', fontWeight: 'bold', color: '#0a2540' }}>{pesewasToGhc(pendingConfirmation.amountPesewas)}</span></p>
+              <p><b>Amount:</b> <span style={{ fontSize: '16px', fontWeight: 'bold', color: 'var(--heading)' }}>{pesewasToGhc(pendingConfirmation.amountPesewas)}</span></p>
               <p><b>EA-Soft Ref:</b> {pendingConfirmation.reference}</p>
               {pendingConfirmation.ussdReference && <p><b>USSD Reference:</b> {pendingConfirmation.ussdReference}</p>}
             </div>
 
             {pendingConfirmation.ussdStarted && matchedCarrierResult(carrierResult, pendingConfirmation.reference) && <button disabled={savingTransaction} onClick={() => handleCompleteConfirmation(matchedCarrierResult(carrierResult, pendingConfirmation.reference)!)}>{savingTransaction ? 'Saving…' : 'Retry saving carrier result'}</button>}
-            {pendingConfirmation.ussdStarted && !matchedCarrierResult(carrierResult, pendingConfirmation.reference) && ussdStatus !== 'running' && <button onClick={() => setReviewResult(true)}>Carrier result not recognized — review</button>}
-            {(!pendingConfirmation.ussdStarted || (reviewResult && !matchedCarrierResult(carrierResult, pendingConfirmation.reference))) && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+
+            {(!matchedCarrierResult(carrierResult, pendingConfirmation.reference)) && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <button
                 onClick={() => handleCompleteConfirmation('SUCCESSFUL')}
-                disabled={savingTransaction || (pendingConfirmation.ussdStarted && ussdStatus === 'running')}
+                disabled={savingTransaction}
                 style={{ padding: '14px', background: '#1b5e20', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '16px', cursor: 'pointer' }}
               >
-                {savingTransaction ? 'Saving…' : 'Verified successful — Save'}
+                {savingTransaction ? 'Saving…' : 'Carrier says successful — Save'}
               </button>
               <button
                 onClick={() => handleCompleteConfirmation('FAILED')}
-                disabled={savingTransaction || (pendingConfirmation.ussdStarted && ussdStatus === 'running')}
-                style={{ padding: '12px', background: 'transparent', color: '#c62828', border: '1px solid #c62828', borderRadius: '12px', fontWeight: 'bold', cursor: 'pointer' }}
+                disabled={savingTransaction}
+                style={{ padding: '12px', background: 'transparent', color: 'var(--danger)', border: '1px solid var(--danger)', borderRadius: '12px', fontWeight: 'bold', cursor: 'pointer' }}
               >
                 FAILED / CANCELLED
               </button>
@@ -943,9 +915,9 @@ export default function App() {
       {/* MODAL: CONFIRM RESTORE */}
       {restoreModalData && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: '16px' }}>
-          <div style={{ background: '#fff', width: '100%', maxWidth: '450px', padding: '24px', borderRadius: '20px', color: '#000' }}>
+          <div style={{ background: 'var(--surface)', width: '100%', maxWidth: '450px', padding: '24px', borderRadius: '20px', color: 'var(--text)' }}>
             <h2 style={{ fontSize: '18px', fontWeight: 'bold', marginBottom: '8px' }}>Confirm Database Restore</h2>
-            <p style={{ fontSize: '13px', color: '#5f6368', marginBottom: '14px' }}>
+            <p style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '14px' }}>
               Found {restoreModalData.transactions?.length || 0} transactions in backup from {restoreModalData.exportedAt ? formatDisplayDate(restoreModalData.exportedAt) : 'unknown date'}.
             </p>
 
@@ -958,7 +930,7 @@ export default function App() {
                   onChange={() => setRestoreMode('MERGE')}
                 />
                 <span style={{ marginLeft: '8px', fontWeight: 'bold' }}>Merge (Safe)</span>
-                <p style={{ marginLeft: '24px', fontSize: '12px', color: '#666' }}>Imports missing records, keeps existing.</p>
+                <p style={{ marginLeft: '24px', fontSize: '12px', color: 'var(--muted)' }}>Imports missing records, keeps existing.</p>
               </label>
 
               <label style={{ display: 'block', cursor: 'pointer' }}>
@@ -968,8 +940,8 @@ export default function App() {
                   checked={restoreMode === 'OVERWRITE'}
                   onChange={() => setRestoreMode('OVERWRITE')}
                 />
-                <span style={{ marginLeft: '8px', fontWeight: 'bold', color: '#c62828' }}>Overwrite</span>
-                <p style={{ marginLeft: '24px', fontSize: '12px', color: '#666' }}>Wipes existing database and restores backup state.</p>
+                <span style={{ marginLeft: '8px', fontWeight: 'bold', color: 'var(--danger)' }}>Overwrite</span>
+                <p style={{ marginLeft: '24px', fontSize: '12px', color: 'var(--muted)' }}>Wipes existing database and restores backup state.</p>
               </label>
             </div>
 
@@ -982,7 +954,7 @@ export default function App() {
               </button>
               <button
                 onClick={() => setRestoreModalData(null)}
-                style={{ flex: 1, padding: '12px', background: '#ccc', border: 'none', borderRadius: '10px', cursor: 'pointer' }}
+                style={{ flex: 1, padding: '12px', background: 'var(--neutral)', border: 'none', borderRadius: '10px', cursor: 'pointer' }}
               >
                 Cancel
               </button>
@@ -994,7 +966,7 @@ export default function App() {
       {/* MODAL: CUSTOM DATE RANGE */}
       {showCustomDateModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1500, padding: '16px' }}>
-          <div style={{ background: '#fff', width: '100%', maxWidth: '380px', padding: '20px', borderRadius: '16px', color: '#000' }}>
+          <div style={{ background: 'var(--surface)', width: '100%', maxWidth: '380px', padding: '20px', borderRadius: '16px', color: 'var(--text)' }}>
             <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '12px' }}>Custom Date Range</h3>
             <div style={{ marginBottom: '12px' }}>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', marginBottom: '4px' }}>From Date</label>
@@ -1002,7 +974,7 @@ export default function App() {
                 type="date"
                 value={customStart}
                 onChange={e => setCustomStart(e.target.value)}
-                style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #ccc' }}
+                style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid var(--border)' }}
               />
             </div>
             <div style={{ marginBottom: '16px' }}>
@@ -1011,7 +983,7 @@ export default function App() {
                 type="date"
                 value={customEnd}
                 onChange={e => setCustomEnd(e.target.value)}
-                style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #ccc' }}
+                style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid var(--border)' }}
               />
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
@@ -1026,7 +998,7 @@ export default function App() {
               </button>
               <button
                 onClick={() => setShowCustomDateModal(false)}
-                style={{ flex: 1, padding: '10px', background: '#ccc', border: 'none', borderRadius: '8px', cursor: 'pointer' }}
+                style={{ flex: 1, padding: '10px', background: 'var(--neutral)', border: 'none', borderRadius: '8px', cursor: 'pointer' }}
               >
                 Cancel
               </button>

@@ -100,8 +100,15 @@ record ID prevents repeated transactions for one customer from colliding.
 After PIN and carrier confirmation, a recognized result is saved automatically,
 without selecting successful/failed. A native receipt containing only outcome and
 unique record ID survives app restarts until the SQLite save is acknowledged.
-Unknown wording, timeout, or a receipt without matching success details stays
-pending; use **Carrier result not recognized — review** after checking the carrier.
+Success receipts are checked against the customer and amount when shown. Short
+success receipts can also be recognized after all details were submitted and the
+carrier PIN prompt was observed. Unexpected menus pause entry while the app keeps
+watching for the final result. Unknown wording or timeout stays pending; after
+checking the carrier, select its result directly with one tap. There is no separate
+Stop or Review step. Timeouts never imply a payment succeeded or failed.
+MTN's supplied `Cash In made for GHS ...` and `Cash Out made for GHS ...`
+receipts are recognized using their financial transaction ID and matching payment
+amount, after PIN handoff; displayed balances and transaction fees are excluded.
 No result is inferred from opening USSD or submitting menu replies. Android requires
 enabling accessibility assistance manually once; starting a transaction opens setup
 when needed. Afterwards assistance starts with each transaction. Native status

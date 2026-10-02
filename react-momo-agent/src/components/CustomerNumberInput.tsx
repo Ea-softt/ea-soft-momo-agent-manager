@@ -27,14 +27,14 @@ export function CustomerNumberInput({ value, numbers, onChange, onSelect, onReme
         if (event.key === 'ArrowUp' && visible) { event.preventDefault(); setHighlight(index => Math.max(0, index - 1)); }
         if (event.key === 'Enter' && visible && highlight >= 0) { event.preventDefault(); select(suggestions[highlight]); }
       }}
-      style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #ccc', fontSize: '16px' }} />
+      style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '16px' }} />
     {visible && <>
-      <p style={{ margin: '6px 0 4px', fontSize: '12px', color: '#5f6368' }}>Saved customers — select a number</p>
-      <ul id="saved-customer-numbers" role="listbox" aria-label="Saved customer numbers" style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '132px', overflowY: 'auto', border: '1px solid #ddd', borderRadius: '8px' }}>
+      <p style={{ margin: '6px 0 4px', fontSize: '12px', color: 'var(--muted)' }}>Saved customers — select a number</p>
+      <ul id="saved-customer-numbers" role="listbox" aria-label="Saved customer numbers" style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '132px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: '8px' }}>
         {suggestions.map((phone, index) => <li key={phone} role="presentation">
           <button id={`saved-phone-${phone}`} type="button" role="option" aria-selected={highlight === index}
             onMouseDown={event => event.preventDefault()} onClick={() => select(phone)}
-            style={{ width: '100%', padding: '10px', textAlign: 'left', color: '#0a2540', background: highlight === index ? '#e8f0fe' : '#fff', border: 'none', cursor: 'pointer', fontSize: '16px' }}>{phone}</button>
+            style={{ width: '100%', padding: '10px', textAlign: 'left', color: 'var(--heading)', background: highlight === index ? 'var(--selected-soft)' : 'var(--surface)', border: 'none', cursor: 'pointer', fontSize: '16px' }}>{phone}</button>
         </li>)}
       </ul>
     </>}
