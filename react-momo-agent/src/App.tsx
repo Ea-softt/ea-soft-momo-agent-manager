@@ -1,0 +1,986 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { db } from './database/database';
+import {
+  MomoTransaction,
+  Balance,
+  AppSettings,
+  TransactionType,
+  TransactionStatus,
+  DateRangePreset,
+  RestoreMode,
+  ThemeMode
+} from './types';
+import { pesewasToGhc, ghcInputToPesewas, PRESET_AMOUNTS_CEDIS } from './utils/currency';
+import {
+  todayDateString,
+  yesterdayDateString,
+  daysAgoDateString,
+  firstDayOfMonthDateString,
+  formatDisplayDate,
+  formatTimeOnly,
+  detectProvider,
+  generateReference
+} from './utils/helpers';
+import { UssdService, USSD_STATUS_MESSAGES } from './services/UssdService';
+import type { UssdStatus } from './services/UssdService';
+import { UssdSettings } from './components/UssdSettings';
+import { clearPending, readPending, savePending } from './services/pendingTransaction';
+import type { PendingTransaction } from './services/pendingTransaction';
+
+export default function App() {
+  const [tab, setTab] = useState<'home' | 'transactions' | 'closing' | 'settings'>('home');
+  const [balance, setBalance] = useState<Balance>(db.getBalance());
+  const [settings, setSettings] = useState<AppSettings>(db.getSettings());
+  const [transactions, setTransactions] = useState<MomoTransaction[]>(db.getAllTransactions());
+
+  // Search & Filtering State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<TransactionType | null>(null);
+  const [statusFilter, setStatusFilter] = useState<TransactionStatus | null>(null);
+  const [datePreset, setDatePreset] = useState<DateRangePreset>('ALL_TIME');
+  const [customStart, setCustomStart] = useState(todayDateString());
+  const [customEnd, setCustomEnd] = useState(todayDateString());
+  const [showCustomDateModal, setShowCustomDateModal] = useState(false);
+
+  // Cash In / Cash Out Modal State
+  const [activeAction, setActiveAction] = useState<TransactionType | null>(null);
+  const [phoneInput, setPhoneInput] = useState('');
+  const [amountInput, setAmountInput] = useState('');
+  const [providerInput, setProviderInput] = useState<'MTN' | 'Telecel' | 'AT' | 'Other'>('MTN');
+  const [notesInput, setNotesInput] = useState('');
+  const [startingUssd, setStartingUssd] = useState(false);
+  const startingRef = useRef(false);
+  const [ussdStatus, setUssdStatus] = useState<UssdStatus>('idle');
+  const [savingTransaction, setSavingTransaction] = useState(false);
+  const savingRef = useRef(false);
+
+  // Pending Confirmation Prompt
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingTransaction | null>(() => {
+    const draft = readPending(localStorage);
+    if (draft && db.getAllTransactions().some(tx => tx.reference === draft.reference)) {
+      try { clearPending(localStorage); } catch { /* Already committed; never ask to send USSD again. */ }
+      return null;
+    }
+    return draft;
+  });
+
+  useEffect(() => {
+    if (!pendingConfirmation?.ussdStarted) return;
+    let alive = true;
+    const refresh = () => UssdService.getStatus().then(result => {
+      if (alive) setUssdStatus(result.status);
+    }).catch(() => { if (alive) setUssdStatus('needs_attention'); });
+    void refresh();
+    const timer = window.setInterval(refresh, 1000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [pendingConfirmation?.ussdStarted]);
+
+  // Daily Closing State
+  const [countedCashText, setCountedCashText] = useState('');
+  const [countedFloatText, setCountedFloatText] = useState('');
+  const [closingNotes, setClosingNotes] = useState('');
+
+  // Pending Restore Data
+  const [restoreModalData, setRestoreModalData] = useState<any>(null);
+  const [restoreMode, setRestoreMode] = useState<RestoreMode>('MERGE');
+
+  // Notification message
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4000);
+  };
+
+  const saveTheme = async (mode: ThemeMode) => {
+    try { await db.setSetting('theme_mode', mode); refreshData(); }
+    catch (error) { showToast(error instanceof Error ? error.message : 'Could not save theme.'); }
+  };
+
+  const refreshData = () => {
+    setBalance(db.getBalance());
+    setSettings(db.getSettings());
+    setTransactions(db.getAllTransactions());
+  };
+
+  // Sync theme
+  useEffect(() => {
+    const isDark =
+      settings.themeMode === 'DARK' ||
+      (settings.themeMode === 'SYSTEM' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    if (isDark) {
+      document.body.classList.add('dark');
+    } else {
+      document.body.classList.remove('dark');
+    }
+  }, [settings.themeMode]);
+
+  // Filtered transactions
+  const filteredTransactions = useMemo(() => {
+    return transactions.filter(tx => {
+      const q = searchQuery.toLowerCase().trim();
+      const matchesQuery =
+        !q ||
+        tx.customerPhone.toLowerCase().includes(q) ||
+        tx.reference.toLowerCase().includes(q) ||
+        tx.provider.toLowerCase().includes(q) ||
+        (tx.notes && tx.notes.toLowerCase().includes(q));
+
+      const matchesType = !typeFilter || tx.transactionType === typeFilter;
+      const matchesStatus = !statusFilter || tx.status === statusFilter;
+
+      const txDate = tx.createdAt.substring(0, 10);
+      let matchesDate = true;
+      if (datePreset === 'TODAY') {
+        matchesDate = txDate === todayDateString();
+      } else if (datePreset === 'YESTERDAY') {
+        matchesDate = txDate === yesterdayDateString();
+      } else if (datePreset === 'LAST_7_DAYS') {
+        matchesDate = txDate >= daysAgoDateString(7) && txDate <= todayDateString();
+      } else if (datePreset === 'THIS_MONTH') {
+        matchesDate = txDate >= firstDayOfMonthDateString() && txDate <= todayDateString();
+      } else if (datePreset === 'CUSTOM') {
+        matchesDate = txDate >= customStart && txDate <= customEnd;
+      }
+
+      return matchesQuery && matchesType && matchesStatus && matchesDate;
+    });
+  }, [transactions, searchQuery, typeFilter, statusFilter, datePreset, customStart, customEnd]);
+
+  // Today Summary
+  const todaySummary = useMemo(() => {
+    const todayStr = todayDateString();
+    const todayTxs = transactions.filter(
+      t => t.createdAt.startsWith(todayStr) && t.status === 'SUCCESSFUL'
+    );
+    const cashIn = todayTxs
+      .filter(t => t.transactionType === 'CASH_IN')
+      .reduce((sum, t) => sum + t.amountPesewas, 0);
+    const cashOut = todayTxs
+      .filter(t => t.transactionType === 'CASH_OUT')
+      .reduce((sum, t) => sum + t.amountPesewas, 0);
+    return {
+      cashIn,
+      cashOut,
+      count: todayTxs.length,
+      net: cashIn - cashOut
+    };
+  }, [transactions]);
+
+  // Handle Cash In / Cash Out Submit
+  const handleInitiateTransaction = async (launchUssd: boolean) => {
+    if (!activeAction || startingRef.current) return;
+    const pesewas = ghcInputToPesewas(amountInput);
+    if (pesewas <= 0) {
+      showToast('❌ Please enter a valid amount greater than GH₵ 0.00');
+      return;
+    }
+    if (!phoneInput || phoneInput.length < 9) {
+      showToast('❌ Please enter a valid customer phone number');
+      return;
+    }
+
+    const ref = db.createReference();
+    const pending: PendingTransaction = {
+      type: activeAction, phone: phoneInput, amountPesewas: pesewas, provider: providerInput,
+      reference: ref, ussdReference: launchUssd ? phoneInput.replace(/[\s()+-]/g, '').slice(-4) : undefined,
+      notes: notesInput || undefined, ussdStarted: launchUssd
+    };
+    try { savePending(localStorage, pending); }
+    catch { showToast('Could not keep a recovery draft. Free device storage before starting USSD.'); return; }
+
+    if (launchUssd) {
+      startingRef.current = true;
+      setStartingUssd(true);
+      try {
+        const result = await UssdService.start(providerInput, activeAction, phoneInput, pesewas, ref);
+        setUssdStatus(result.status);
+      } catch (error) {
+        try { clearPending(localStorage); } catch { /* Keep the recovery draft if cleanup is unavailable. */ }
+        showToast(error instanceof Error ? error.message : 'Could not start USSD.');
+        return;
+      } finally {
+        startingRef.current = false;
+        setStartingUssd(false);
+      }
+    }
+
+    setPendingConfirmation(pending);
+
+    setActiveAction(null);
+    setAmountInput('');
+    setPhoneInput('');
+    setNotesInput('');
+  };
+
+  // Complete Transaction Confirmation
+  const handleCompleteConfirmation = async (status: TransactionStatus) => {
+    if (!pendingConfirmation || savingRef.current) return;
+    if (pendingConfirmation.ussdStarted && ussdStatus === 'running') return;
+    if (pendingConfirmation.ussdStarted) void UssdService.stop().catch(() => {});
+
+    savingRef.current = true;
+    setSavingTransaction(true);
+    const res = await db.recordTransactionAtomic({
+      type: pendingConfirmation.type,
+      customerPhone: pendingConfirmation.phone,
+      amountPesewas: pendingConfirmation.amountPesewas,
+      provider: pendingConfirmation.provider,
+      status,
+      notes: pendingConfirmation.notes,
+      explicitReference: pendingConfirmation.reference,
+      ussdReference: pendingConfirmation.ussdReference
+    });
+
+    savingRef.current = false;
+    setSavingTransaction(false);
+
+    if (res.success) {
+      try { clearPending(localStorage); } catch { /* Startup ignores drafts already committed to SQLite. */ }
+      setPendingConfirmation(null);
+      refreshData();
+      if (status === 'SUCCESSFUL') {
+        showToast(`✅ ${res.transaction?.transactionType} of ${pesewasToGhc(res.transaction?.amountPesewas || 0)} recorded!`);
+      } else {
+        showToast(`⚠️ Transaction marked as ${status} (balances unchanged).`);
+      }
+    } else {
+      showToast(`❌ Error: ${res.error}`);
+    }
+  };
+
+  // Export Backup File (Downloads on Windows PC / Mobile)
+  const handleExportBackup = () => {
+    const json = db.exportFullBackupJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `EA-Soft-MoMo-Backup-${todayDateString()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('💾 Database backup downloaded successfully!');
+  };
+
+  // Import Backup File
+  const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = event => {
+      try {
+        const parsed = JSON.parse(event.target?.result as string);
+        if (!parsed.transactions) {
+          showToast('❌ Invalid backup format');
+          return;
+        }
+        setRestoreModalData(parsed);
+      } catch (err: any) {
+        showToast('❌ Failed to read JSON file: ' + err.message);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  // Confirm Restore
+  const handleConfirmRestore = async () => {
+    if (!restoreModalData) return;
+    const res = await db.restoreBackupAtomic(restoreModalData, restoreMode);
+    setRestoreModalData(null);
+    refreshData();
+    if (res.success) {
+      showToast(`🎉 ${res.message}`);
+    } else {
+      showToast(`❌ Restore failed: ${res.error}`);
+    }
+  };
+
+  return (
+    <div style={{ maxWidth: '900px', margin: '0 auto', minHeight: '100vh', display: 'flex', flexDirection: 'column', padding: '16px' }}>
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div style={{
+          position: 'fixed',
+          top: '20px',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          backgroundColor: '#0a2540',
+          color: '#ffd56b',
+          padding: '12px 24px',
+          borderRadius: '12px',
+          fontWeight: 'bold',
+          zIndex: 9999,
+          boxShadow: '0 8px 24px rgba(0,0,0,0.3)'
+        }}>
+          {toastMessage}
+        </div>
+      )}
+
+      {/* App Header */}
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+        <div>
+          <h1 style={{ fontSize: '22px', fontWeight: '800', color: '#0a2540' }}>EA-Soft MoMo Agent Manager</h1>
+          <p style={{ fontSize: '13px', color: '#5f6368' }}>{settings.storeName} • Agent: {settings.agentName}</p>
+        </div>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <span style={{ fontSize: '10px', fontWeight: 'bold', padding: '4px 8px', borderRadius: '12px', background: '#e8f5e9', color: '#1b5e20' }}>
+            SQLITE OFFLINE
+          </span>
+          <button
+            onClick={() => {
+              const next: ThemeMode = settings.themeMode === 'DARK' ? 'LIGHT' : settings.themeMode === 'LIGHT' ? 'SYSTEM' : 'DARK';
+              void saveTheme(next);
+            }}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '8px',
+              border: '1px solid #ccc',
+              cursor: 'pointer',
+              background: 'transparent',
+              fontSize: '12px',
+              fontWeight: '600'
+            }}
+          >
+            {settings.themeMode === 'DARK' ? '🌙 Dark' : settings.themeMode === 'LIGHT' ? '☀️ Light' : '⚙️ Auto'}
+          </button>
+        </div>
+      </header>
+
+      {/* Top Navigation Tabs */}
+      <nav style={{ display: 'flex', gap: '8px', marginBottom: '20px', background: '#eff2f7', padding: '6px', borderRadius: '14px' }}>
+        {[
+          { id: 'home', label: 'Home' },
+          { id: 'transactions', label: 'Transactions' },
+          { id: 'closing', label: 'Daily Closing' },
+          { id: 'settings', label: 'Settings & Backup' }
+        ].map(item => (
+          <button
+            key={item.id}
+            onClick={() => setTab(item.id as any)}
+            style={{
+              flex: 1,
+              padding: '10px 4px',
+              borderRadius: '10px',
+              border: 'none',
+              cursor: 'pointer',
+              fontWeight: tab === item.id ? '700' : '500',
+              background: tab === item.id ? '#0a2540' : 'transparent',
+              color: tab === item.id ? '#fff' : '#5f6368',
+              transition: 'all 0.2s'
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
+      {/* TAB CONTENT: HOME */}
+      {tab === 'home' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Dual Balance Cards */}
+          <div style={{ background: '#0a2540', color: '#fff', padding: '20px', borderRadius: '18px' }}>
+            <p style={{ fontSize: '11px', letterSpacing: '1px', opacity: 0.8, fontWeight: 'bold' }}>TOTAL WORKING CAPITAL</p>
+            <h2 style={{ fontSize: '28px', color: '#e5a910', margin: '4px 0 16px 0' }}>{pesewasToGhc(balance.cashPesewas + balance.floatPesewas)}</h2>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div style={{ background: 'rgba(255,255,255,0.12)', padding: '14px', borderRadius: '12px' }}>
+                <span style={{ fontSize: '11px', fontWeight: 'bold' }}>PHYSICAL CASH</span>
+                <p style={{ fontSize: '18px', fontWeight: 'bold', marginTop: '4px' }}>{pesewasToGhc(balance.cashPesewas)}</p>
+                <span style={{ fontSize: '10px', opacity: 0.7 }}>+ Cash In | - Cash Out</span>
+              </div>
+              <div style={{ background: 'rgba(255,255,255,0.12)', padding: '14px', borderRadius: '12px' }}>
+                <span style={{ fontSize: '11px', fontWeight: 'bold' }}>MOMO FLOAT</span>
+                <p style={{ fontSize: '18px', fontWeight: 'bold', marginTop: '4px' }}>{pesewasToGhc(balance.floatPesewas)}</p>
+                <span style={{ fontSize: '10px', opacity: 0.7 }}>- Cash In | + Cash Out</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Large Action Buttons */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <button
+              onClick={() => setActiveAction('CASH_IN')}
+              style={{
+                height: '70px',
+                background: '#1b5e20',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '16px',
+                fontSize: '18px',
+                fontWeight: 'bold',
+                cursor: 'pointer'
+              }}
+            >
+              📥 CASH IN (Deposit)
+            </button>
+            <button
+              onClick={() => setActiveAction('CASH_OUT')}
+              style={{
+                height: '70px',
+                background: '#d84315',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '16px',
+                fontSize: '18px',
+                fontWeight: 'bold',
+                cursor: 'pointer'
+              }}
+            >
+              📤 CASH OUT (Withdraw)
+            </button>
+          </div>
+
+          {/* Today's Summary */}
+          <div style={{ background: '#fff', padding: '16px', borderRadius: '16px', border: '1px solid #e0e0e0' }}>
+            <h3 style={{ fontSize: '15px', fontWeight: 'bold', marginBottom: '12px' }}>Today's Summary</h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+              <div>
+                <span style={{ fontSize: '11px', color: '#5f6368' }}>Cash In Vol</span>
+                <p style={{ fontSize: '16px', fontWeight: 'bold', color: '#1b5e20' }}>{pesewasToGhc(todaySummary.cashIn)}</p>
+              </div>
+              <div>
+                <span style={{ fontSize: '11px', color: '#5f6368' }}>Cash Out Vol</span>
+                <p style={{ fontSize: '16px', fontWeight: 'bold', color: '#d84315' }}>{pesewasToGhc(todaySummary.cashOut)}</p>
+              </div>
+              <div>
+                <span style={{ fontSize: '11px', color: '#5f6368' }}>Transactions</span>
+                <p style={{ fontSize: '16px', fontWeight: 'bold' }}>{todaySummary.count}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Recent 5 Transactions */}
+          <div>
+            <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '10px' }}>Recent Transactions</h3>
+            {transactions.slice(0, 5).map(tx => (
+              <div
+                key={tx.id}
+                style={{
+                  background: '#fff',
+                  padding: '12px',
+                  borderRadius: '12px',
+                  border: '1px solid #e0e0e0',
+                  marginBottom: '8px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center'
+                }}
+              >
+                <div>
+                  <span style={{ fontWeight: 'bold', fontSize: '14px' }}>{tx.customerPhone} ({tx.provider})</span>
+                  <p style={{ fontSize: '11px', color: '#5f6368' }}>{tx.reference} • {formatTimeOnly(tx.createdAt)}</p>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <p style={{ fontWeight: 'bold', color: tx.transactionType === 'CASH_IN' ? '#1b5e20' : '#d84315' }}>
+                    {tx.transactionType === 'CASH_IN' ? '+' : '-'} {pesewasToGhc(tx.amountPesewas)}
+                  </p>
+                  <span style={{ fontSize: '10px', fontWeight: 'bold', padding: '2px 6px', borderRadius: '4px', background: tx.status === 'SUCCESSFUL' ? '#e8f5e9' : '#ffebee', color: tx.status === 'SUCCESSFUL' ? '#1b5e20' : '#c62828' }}>
+                    {tx.status}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB CONTENT: TRANSACTIONS (Search & Filtering) */}
+      {tab === 'transactions' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {/* Search Box */}
+          <input
+            type="text"
+            placeholder="Search by customer phone or reference (EA-...)"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '12px',
+              borderRadius: '12px',
+              border: '1px solid #ccc',
+              fontSize: '14px'
+            }}
+          />
+
+          {/* Filter Chips: Types */}
+          <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
+            <button
+              onClick={() => setTypeFilter(null)}
+              style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid #ccc', background: typeFilter === null ? '#0a2540' : '#fff', color: typeFilter === null ? '#fff' : '#000', cursor: 'pointer' }}
+            >
+              All Types
+            </button>
+            <button
+              onClick={() => setTypeFilter('CASH_IN')}
+              style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid #ccc', background: typeFilter === 'CASH_IN' ? '#1b5e20' : '#fff', color: typeFilter === 'CASH_IN' ? '#fff' : '#000', cursor: 'pointer' }}
+            >
+              Cash In
+            </button>
+            <button
+              onClick={() => setTypeFilter('CASH_OUT')}
+              style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid #ccc', background: typeFilter === 'CASH_OUT' ? '#d84315' : '#fff', color: typeFilter === 'CASH_OUT' ? '#fff' : '#000', cursor: 'pointer' }}
+            >
+              Cash Out
+            </button>
+          </div>
+
+          {/* Filter Chips: Date Range */}
+          <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
+            {(['ALL_TIME', 'TODAY', 'YESTERDAY', 'LAST_7_DAYS', 'THIS_MONTH', 'CUSTOM'] as DateRangePreset[]).map(preset => (
+              <button
+                key={preset}
+                onClick={() => {
+                  if (preset === 'CUSTOM') {
+                    setShowCustomDateModal(true);
+                  } else {
+                    setDatePreset(preset);
+                  }
+                }}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: '20px',
+                  border: '1px solid #ccc',
+                  background: datePreset === preset ? '#e5a910' : '#fff',
+                  color: datePreset === preset ? '#000' : '#333',
+                  fontWeight: datePreset === preset ? 'bold' : 'normal',
+                  cursor: 'pointer'
+                }}
+              >
+                {preset === 'CUSTOM' ? `Custom: ${customStart}` : preset.replace('_', ' ')}
+              </button>
+            ))}
+          </div>
+
+          {/* Filter Summary Banner */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f1f3f4', padding: '10px 14px', borderRadius: '10px', fontSize: '13px' }}>
+            <span>Found <b>{filteredTransactions.length}</b> transactions</span>
+            <span>Total Vol: <b>{pesewasToGhc(filteredTransactions.reduce((s, t) => s + (t.status === 'SUCCESSFUL' ? t.amountPesewas : 0), 0))}</b></span>
+          </div>
+
+          {/* Transactions List */}
+          <div>
+            {filteredTransactions.length === 0 ? (
+              <p style={{ textAlign: 'center', padding: '40px', color: '#999' }}>No matching transactions found.</p>
+            ) : (
+              filteredTransactions.map(tx => (
+                <div
+                  key={tx.id}
+                  style={{
+                    background: '#fff',
+                    padding: '14px',
+                    borderRadius: '12px',
+                    border: '1px solid #e0e0e0',
+                    marginBottom: '8px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center'
+                  }}
+                >
+                  <div>
+                    <span style={{ fontWeight: 'bold', fontSize: '15px' }}>{tx.customerPhone} ({tx.provider})</span>
+                    <p style={{ fontSize: '12px', color: '#5f6368' }}>{tx.reference} • {formatDisplayDate(tx.createdAt)}</p>
+                    {tx.notes && <p style={{ fontSize: '11px', color: '#888' }}>Note: {tx.notes}</p>}
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <p style={{ fontWeight: 'bold', fontSize: '16px', color: tx.transactionType === 'CASH_IN' ? '#1b5e20' : '#d84315' }}>
+                      {tx.transactionType === 'CASH_IN' ? '+' : '-'} {pesewasToGhc(tx.amountPesewas)}
+                    </p>
+                    <span style={{ fontSize: '10px', fontWeight: 'bold', padding: '3px 8px', borderRadius: '4px', background: tx.status === 'SUCCESSFUL' ? '#e8f5e9' : '#ffebee', color: tx.status === 'SUCCESSFUL' ? '#1b5e20' : '#c62828' }}>
+                      {tx.status}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB CONTENT: DAILY CLOSING */}
+      {tab === 'closing' && (
+        <div style={{ background: '#fff', padding: '20px', borderRadius: '16px', border: '1px solid #e0e0e0' }}>
+          <h2 style={{ fontSize: '18px', fontWeight: 'bold', marginBottom: '10px' }}>Daily Reconciliation & Closing</h2>
+          <p style={{ fontSize: '13px', color: '#5f6368', marginBottom: '16px' }}>Count your cash and check SIM float for {todayDateString()}.</p>
+
+          <div style={{ marginBottom: '16px' }}>
+            <label style={{ display: 'block', fontWeight: 'bold', fontSize: '14px', marginBottom: '6px' }}>
+              Counted Physical Cash in Drawer (GH₵) (Book expected: {pesewasToGhc(balance.cashPesewas)})
+            </label>
+            <input
+              type="number"
+              placeholder={pesewasToGhc(balance.cashPesewas, false)}
+              value={countedCashText}
+              onChange={e => setCountedCashText(e.target.value)}
+              style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #ccc' }}
+            />
+          </div>
+
+          <div style={{ marginBottom: '16px' }}>
+            <label style={{ display: 'block', fontWeight: 'bold', fontSize: '14px', marginBottom: '6px' }}>
+              Counted MoMo Float on SIM (GH₵) (Book expected: {pesewasToGhc(balance.floatPesewas)})
+            </label>
+            <input
+              type="number"
+              placeholder={pesewasToGhc(balance.floatPesewas, false)}
+              value={countedFloatText}
+              onChange={e => setCountedFloatText(e.target.value)}
+              style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #ccc' }}
+            />
+          </div>
+
+          <div style={{ marginBottom: '16px' }}>
+            <label style={{ display: 'block', fontWeight: 'bold', fontSize: '14px', marginBottom: '6px' }}>Closing Notes</label>
+            <input
+              type="text"
+              placeholder="e.g. Reconciled with drawer"
+              value={closingNotes}
+              onChange={e => setClosingNotes(e.target.value)}
+              style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #ccc' }}
+            />
+          </div>
+
+          <button
+            onClick={async () => {
+              const cCash = countedCashText ? ghcInputToPesewas(countedCashText) : balance.cashPesewas;
+              const cFloat = countedFloatText ? ghcInputToPesewas(countedFloatText) : balance.floatPesewas;
+              const result = await db.recordDailyClosingAtomic({
+                closingDate: todayDateString(),
+                countedCashPesewas: cCash,
+                countedFloatPesewas: cFloat,
+                notes: closingNotes
+              });
+              if (!result.success) { showToast(result.error || 'Could not save closing.'); return; }
+              refreshData();
+              showToast('📋 Daily Closing recorded successfully in SQLite!');
+              setTab('home');
+            }}
+            style={{ width: '100%', padding: '14px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', cursor: 'pointer', fontSize: '16px' }}
+          >
+            Archive Daily Closing
+          </button>
+        </div>
+      )}
+
+      {/* TAB CONTENT: SETTINGS & BACKUP */}
+      {tab === 'settings' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <UssdSettings />
+          {/* Backup & Restore Box */}
+          <div style={{ background: '#fff', padding: '20px', borderRadius: '16px', border: '1px solid #e0e0e0' }}>
+            <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '6px' }}>💾 Backup & Restore Database</h3>
+            <p style={{ fontSize: '13px', color: '#5f6368', marginBottom: '14px' }}>
+              Export full SQLite database to a JSON file on Windows PC or Mobile, and restore it anytime.
+            </p>
+
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <button
+                onClick={handleExportBackup}
+                style={{ padding: '12px 18px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+              >
+                📥 Download SQLite Backup (.json)
+              </button>
+              <label
+                style={{
+                  padding: '12px 18px',
+                  background: '#1b5e20',
+                  color: '#fff',
+                  borderRadius: '10px',
+                  fontWeight: 'bold',
+                  cursor: 'pointer',
+                  display: 'inline-block'
+                }}
+              >
+                📤 Restore from Backup File
+                <input type="file" accept=".json" onChange={handleFileImport} style={{ display: 'none' }} />
+              </label>
+            </div>
+          </div>
+
+          {/* Theme Settings Box */}
+          <div style={{ background: '#fff', padding: '20px', borderRadius: '16px', border: '1px solid #e0e0e0' }}>
+            <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '6px' }}>🎨 Theme Appearance</h3>
+            <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+              {(['LIGHT', 'DARK', 'SYSTEM'] as ThemeMode[]).map(mode => (
+                <button
+                  key={mode}
+                  onClick={() => { void saveTheme(mode); }}
+                  style={{
+                    flex: 1,
+                    padding: '12px',
+                    borderRadius: '10px',
+                    border: '1px solid #ccc',
+                    background: settings.themeMode === mode ? '#0a2540' : '#fff',
+                    color: settings.themeMode === mode ? '#fff' : '#000',
+                    fontWeight: 'bold',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Reset All Data */}
+          <button
+            onClick={async () => {
+              if (window.confirm('Are you sure you want to reset all data in SQLite? Export a backup first.')) {
+                try { await db.resetAllData(); }
+                catch (error) { showToast(error instanceof Error ? error.message : 'Could not reset data.'); return; }
+                refreshData();
+                showToast('All data has been reset.');
+              }
+            }}
+            style={{ padding: '12px', background: 'transparent', color: '#c62828', border: '1px solid #c62828', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold' }}
+          >
+            ⚠️ Reset Local Database
+          </button>
+        </div>
+      )}
+
+      {/* MODAL: CASH IN / CASH OUT FORM */}
+      {activeAction && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
+          <div style={{ background: '#fff', width: '100%', maxWidth: '450px', padding: '24px', borderRadius: '20px', color: '#000' }}>
+            <h2 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '14px' }}>
+              {activeAction === 'CASH_IN' ? '📥 Record Cash In (Deposit)' : '📤 Record Cash Out (Withdrawal)'}
+            </h2>
+
+            <div style={{ marginBottom: '14px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Customer Phone Number</label>
+              <input
+                type="tel"
+                placeholder="024 123 4567"
+                value={phoneInput}
+                onChange={e => {
+                  setPhoneInput(e.target.value);
+                  const detected = detectProvider(e.target.value);
+                  if (detected !== 'Other') setProviderInput(detected);
+                }}
+                style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #ccc', fontSize: '16px' }}
+              />
+            </div>
+
+            <div style={{ marginBottom: '14px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Amount (GH₵)</label>
+              <input
+                type="number"
+                placeholder="0.00"
+                value={amountInput}
+                onChange={e => setAmountInput(e.target.value)}
+                style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid #ccc', fontSize: '20px', fontWeight: 'bold' }}
+              />
+              <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
+                {PRESET_AMOUNTS_CEDIS.map(amt => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => {
+                      const cur = ghcInputToPesewas(amountInput);
+                      setAmountInput(((cur + amt * 100) / 100).toString());
+                    }}
+                    style={{ padding: '4px 8px', borderRadius: '12px', border: '1px solid #ccc', background: '#f1f3f4', cursor: 'pointer', fontSize: '11px' }}
+                  >
+                    +GH₵ {amt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '14px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Detected network (check the agent SIM)</label>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                {(['MTN', 'Telecel', 'AT'] as const).map(p => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setProviderInput(p)}
+                    style={{
+                      flex: 1,
+                      padding: '8px',
+                      borderRadius: '8px',
+                      border: '1px solid #ccc',
+                      background: providerInput === p ? '#0a2540' : '#fff',
+                      color: providerInput === p ? '#fff' : '#000',
+                      fontWeight: 'bold',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '20px' }}>
+              {UssdService.isAndroid() && UssdService.configurationError(providerInput, activeAction) && <div style={{ fontSize: '13px' }}>
+                <p>{UssdService.configurationError(providerInput, activeAction)}</p>
+                <button onClick={() => { setActiveAction(null); setTab('settings'); }}>Set up Android USSD</button>
+              </div>}
+              {!UssdService.isAndroid() && <p style={{ fontSize: '13px' }}>USSD assistance requires the installed Android app. You can record a completed transaction here manually.</p>}
+              <button
+                onClick={() => handleInitiateTransaction(true)}
+                disabled={startingUssd || !UssdService.isAndroid() || !!UssdService.configurationError(providerInput, activeAction)}
+                style={{ padding: '12px', background: activeAction === 'CASH_IN' ? '#1b5e20' : '#d84315', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', cursor: 'pointer' }}
+              >
+                {startingUssd ? 'Starting USSD…' : 'Start Android USSD'}
+              </button>
+              <button
+                onClick={() => handleInitiateTransaction(false)}
+                disabled={startingUssd}
+                style={{ padding: '12px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', cursor: 'pointer' }}
+              >
+                Record Directly (No USSD)
+              </button>
+              <button
+                onClick={() => setActiveAction(null)}
+                disabled={startingUssd}
+                style={{ padding: '10px', background: 'transparent', color: '#555', border: 'none', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: WAS THE TRANSACTION SUCCESSFUL? */}
+      {pendingConfirmation && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: '16px' }}>
+          <div style={{ background: '#fff', width: '100%', maxWidth: '420px', padding: '24px', borderRadius: '20px', textAlign: 'center', color: '#000' }}>
+            <h2 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>Was the transaction successful?</h2>
+            <p style={{ fontSize: '13px', color: '#5f6368', marginBottom: '16px' }}>Verify the carrier result before recording success. Opening USSD or submitting menu replies does not confirm a payment.</p>
+            {pendingConfirmation.ussdStarted && <div role="status" style={{ marginBottom: '16px', fontSize: '13px' }}>
+              <p>{USSD_STATUS_MESSAGES[ussdStatus]}</p>
+              {ussdStatus === 'running' && <button onClick={async () => {
+                try { await UssdService.stop(); setUssdStatus('stopped'); }
+                catch { showToast('Could not stop automatic entry. Cancel the carrier session on your phone.'); }
+              }}>Stop automatic entry</button>}
+            </div>}
+
+            <div style={{ background: '#f8f9fc', padding: '14px', borderRadius: '12px', textAlign: 'left', marginBottom: '16px', fontSize: '13px' }}>
+              <p><b>Type:</b> {pendingConfirmation.type}</p>
+              <p><b>Customer:</b> {pendingConfirmation.phone} ({pendingConfirmation.provider})</p>
+              <p><b>Amount:</b> <span style={{ fontSize: '16px', fontWeight: 'bold', color: '#0a2540' }}>{pesewasToGhc(pendingConfirmation.amountPesewas)}</span></p>
+              <p><b>EA-Soft Ref:</b> {pendingConfirmation.reference}</p>
+              {pendingConfirmation.ussdReference && <p><b>USSD Reference:</b> {pendingConfirmation.ussdReference}</p>}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <button
+                onClick={() => handleCompleteConfirmation('SUCCESSFUL')}
+                disabled={savingTransaction || (pendingConfirmation.ussdStarted && ussdStatus === 'running')}
+                style={{ padding: '14px', background: '#1b5e20', color: '#fff', border: 'none', borderRadius: '12px', fontWeight: 'bold', fontSize: '16px', cursor: 'pointer' }}
+              >
+                {savingTransaction ? 'Saving…' : 'Verified successful — Save'}
+              </button>
+              <button
+                onClick={() => handleCompleteConfirmation('FAILED')}
+                disabled={savingTransaction || (pendingConfirmation.ussdStarted && ussdStatus === 'running')}
+                style={{ padding: '12px', background: 'transparent', color: '#c62828', border: '1px solid #c62828', borderRadius: '12px', fontWeight: 'bold', cursor: 'pointer' }}
+              >
+                FAILED / CANCELLED
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONFIRM RESTORE */}
+      {restoreModalData && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: '16px' }}>
+          <div style={{ background: '#fff', width: '100%', maxWidth: '450px', padding: '24px', borderRadius: '20px', color: '#000' }}>
+            <h2 style={{ fontSize: '18px', fontWeight: 'bold', marginBottom: '8px' }}>Confirm Database Restore</h2>
+            <p style={{ fontSize: '13px', color: '#5f6368', marginBottom: '14px' }}>
+              Found {restoreModalData.transactions?.length || 0} transactions in backup from {restoreModalData.exportedAt ? formatDisplayDate(restoreModalData.exportedAt) : 'unknown date'}.
+            </p>
+
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{ display: 'block', marginBottom: '8px', cursor: 'pointer' }}>
+                <input
+                  type="radio"
+                  name="mode"
+                  checked={restoreMode === 'MERGE'}
+                  onChange={() => setRestoreMode('MERGE')}
+                />
+                <span style={{ marginLeft: '8px', fontWeight: 'bold' }}>Merge (Safe)</span>
+                <p style={{ marginLeft: '24px', fontSize: '12px', color: '#666' }}>Imports missing records, keeps existing.</p>
+              </label>
+
+              <label style={{ display: 'block', cursor: 'pointer' }}>
+                <input
+                  type="radio"
+                  name="mode"
+                  checked={restoreMode === 'OVERWRITE'}
+                  onChange={() => setRestoreMode('OVERWRITE')}
+                />
+                <span style={{ marginLeft: '8px', fontWeight: 'bold', color: '#c62828' }}>Overwrite</span>
+                <p style={{ marginLeft: '24px', fontSize: '12px', color: '#666' }}>Wipes existing database and restores backup state.</p>
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                onClick={handleConfirmRestore}
+                style={{ flex: 1, padding: '12px', background: restoreMode === 'OVERWRITE' ? '#c62828' : '#0a2540', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer' }}
+              >
+                Confirm Restore
+              </button>
+              <button
+                onClick={() => setRestoreModalData(null)}
+                style={{ flex: 1, padding: '12px', background: '#ccc', border: 'none', borderRadius: '10px', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CUSTOM DATE RANGE */}
+      {showCustomDateModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1500, padding: '16px' }}>
+          <div style={{ background: '#fff', width: '100%', maxWidth: '380px', padding: '20px', borderRadius: '16px', color: '#000' }}>
+            <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '12px' }}>Custom Date Range</h3>
+            <div style={{ marginBottom: '12px' }}>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', marginBottom: '4px' }}>From Date</label>
+              <input
+                type="date"
+                value={customStart}
+                onChange={e => setCustomStart(e.target.value)}
+                style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #ccc' }}
+              />
+            </div>
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', marginBottom: '4px' }}>To Date</label>
+              <input
+                type="date"
+                value={customEnd}
+                onChange={e => setCustomEnd(e.target.value)}
+                style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #ccc' }}
+              />
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                onClick={() => {
+                  setDatePreset('CUSTOM');
+                  setShowCustomDateModal(false);
+                }}
+                style={{ flex: 1, padding: '10px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer' }}
+              >
+                Apply
+              </button>
+              <button
+                onClick={() => setShowCustomDateModal(false)}
+                style={{ flex: 1, padding: '10px', background: '#ccc', border: 'none', borderRadius: '8px', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

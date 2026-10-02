@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="ussd_accessibility_name">EA-Soft USSD assistance</string>
+    <string name="ussd_accessibility_description">During a USSD transaction you start, reads phone menu labels and fills configured options, customer number and amount. Stops before confirmation and PIN entry. Does not read PIN fields or record screen contents.</string>
+    <string name="app_name">EA-Soft MoMo Agent Manager</string>
+    <string name="title_activity_main">EA-Soft MoMo Agent Manager</string>
+    <string name="package_name">com.easoft.momoagent</string>
+    <string name="custom_url_scheme">com.easoft.momoagent</string>
+</resources>

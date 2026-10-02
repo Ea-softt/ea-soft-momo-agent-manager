@@ -1,0 +1,422 @@
+import type {
+  Balance,
+  MomoTransaction,
+  DailyClosing,
+  BalanceAdjustment,
+  BalanceLedgerEntry,
+  AppSettings,
+  TransactionType,
+  TransactionStatus,
+  RestoreMode
+} from '../types';
+import { generateReference } from '../utils/helpers.ts';
+
+export interface DatabaseState {
+  settings: Record<string, string>;
+  transactions: MomoTransaction[];
+  adjustments: BalanceAdjustment[];
+  closings: DailyClosing[];
+  ledger: BalanceLedgerEntry[];
+}
+export interface StatePersistence {
+  migratesLegacy?: boolean;
+  load(): Promise<DatabaseState | null>;
+  save(state: DatabaseState): Promise<void>;
+}
+
+/**
+ * SQLite Local Database Manager for EA-Soft MoMo Agent
+ * Database Name: easoft_momo_agent.db
+ */
+export class MomoDatabaseManager {
+  private storageKey = 'easoft_momo_agent_data';
+
+  private state: DatabaseState;
+  private persistence?: StatePersistence;
+  private writes: Promise<unknown> = Promise.resolve();
+
+  constructor() {
+    this.state = this.initialState();
+  }
+
+  private initialState(): DatabaseState {
+    return {
+      settings: {
+        physical_cash_pesewas: '200000', // GH₵ 2,000.00
+        momo_float_pesewas: '300000',    // GH₵ 3,000.00
+        agent_name: 'MoMo Agent',
+        storeName: 'EA-Soft MoMo Agency',
+        agent_phone: '0241234567',
+        default_provider: 'MTN',
+        is_setup_done: 'true',
+        theme_mode: 'SYSTEM'
+      },
+      transactions: [],
+      adjustments: [
+        {
+          id: 1,
+          adjustmentType: 'OPENING_BALANCE',
+          cashDeltaPesewas: 200000,
+          floatDeltaPesewas: 300000,
+          reason: 'Initial setup opening working capital',
+          createdAt: new Date().toISOString()
+        }
+      ],
+      closings: [],
+      ledger: [
+        {
+          id: 1,
+          entryType: 'ADJUSTMENT',
+          reference: 'INIT-SETUP',
+          cashBeforePesewas: 0,
+          cashAfterPesewas: 200000,
+          floatBeforePesewas: 0,
+          floatAfterPesewas: 300000,
+          description: 'Opening Capital Recorded in SQLite',
+          timestamp: new Date().toISOString()
+        }
+      ]
+    };
+  }
+
+  public async initialize(persistence: StatePersistence, legacyStorage?: Pick<Storage, 'getItem' | 'removeItem'>) {
+    let loaded = await persistence.load();
+    let migrated = false;
+    if (!loaded && persistence.migratesLegacy && legacyStorage) {
+      const old = legacyStorage.getItem(this.storageKey);
+      if (old) { loaded = JSON.parse(old); migrated = true; }
+    }
+    const candidate = loaded || this.initialState();
+    if (!candidate.settings || typeof candidate.settings !== 'object' || Array.isArray(candidate.settings) ||
+      !['transactions', 'adjustments', 'closings', 'ledger'].every(key => Array.isArray(candidate[key as keyof DatabaseState]))) {
+      throw new Error('Stored records have an invalid format; data was not reset.');
+    }
+    candidate.settings = Object.fromEntries(Object.entries(candidate.settings).map(([key, value]) => [key, String(value)]));
+    if (!loaded || migrated) await persistence.save(candidate);
+    this.state = candidate;
+    this.persistence = persistence;
+    // Remove the legacy copy only after SQLite has committed its replacement.
+    if (migrated) {
+      try { legacyStorage?.removeItem(this.storageKey); } catch { /* SQLite is authoritative; leave the old copy if cleanup is unavailable. */ }
+    }
+  }
+
+  private perform<T>(operation: () => T): Promise<T> {
+    const write = this.writes.then(async () => {
+      if (!this.persistence) throw new Error('Database is not ready.');
+      const committed = this.state;
+      this.state = structuredClone(committed);
+      try {
+        const result = operation();
+        const candidate = this.state;
+        this.state = committed;
+        if (result && typeof result === 'object' && 'success' in result && result.success === false) return result;
+        await this.persistence.save(candidate);
+        this.state = candidate;
+        return result;
+      } catch (error) { this.state = committed; throw error; }
+    });
+    this.writes = write.catch(() => {});
+    return write;
+  }
+
+  public createReference(): string {
+    let sequence = this.state.transactions.length + 1;
+    for (let attempts = 0; attempts < 1_000_000; attempts++) {
+      const reference = generateReference(sequence++);
+      if (!this.state.transactions.some(tx => tx.reference === reference)) return reference;
+    }
+    throw new Error('No unique reference is available today.');
+  }
+
+  public getBalance(): Balance {
+    const cash = parseInt(this.state.settings.physical_cash_pesewas || '0', 10);
+    const float = parseInt(this.state.settings.momo_float_pesewas || '0', 10);
+    return { cashPesewas: cash, floatPesewas: float };
+  }
+
+  public getSettings(): AppSettings {
+    return {
+      agentName: this.state.settings.agent_name || 'MoMo Agent',
+      storeName: this.state.settings.storeName || 'EA-Soft Agency',
+      agentPhone: this.state.settings.agent_phone || '',
+      defaultProvider: this.state.settings.default_provider || 'MTN',
+      isSetupCompleted: this.state.settings.is_setup_done === 'true',
+      estimatedCommissionRate: parseFloat(this.state.settings.commission_rate || '0.005'),
+      themeMode: (this.state.settings.theme_mode as any) || 'SYSTEM'
+    };
+  }
+
+  public setSetting(key: string, value: string): Promise<void> {
+    return this.perform(() => { this.state.settings[key] = value; });
+  }
+
+  public getAllTransactions(): MomoTransaction[] {
+    return [...this.state.transactions].reverse();
+  }
+
+  public getDailyClosings(): DailyClosing[] {
+    return [...this.state.closings].reverse();
+  }
+
+  public getLedger(): BalanceLedgerEntry[] {
+    return [...this.state.ledger].reverse();
+  }
+
+  /**
+   * ATOMIC SQLite Transaction Execution:
+   * Cash In:
+   *   Physical Cash = Physical Cash + Amount
+   *   MoMo Float = MoMo Float - Amount
+   * Cash Out:
+   *   Physical Cash = Physical Cash - Amount
+   *   MoMo Float = MoMo Float + Amount
+   *
+   * Only SUCCESSFUL transactions modify balances!
+   */
+  public recordTransactionAtomic(params: Parameters<MomoDatabaseManager['recordTransaction']>[0]): Promise<ReturnType<MomoDatabaseManager['recordTransaction']>> {
+    return this.perform(() => this.recordTransaction(params)).catch(error => ({ success: false, error: error instanceof Error ? error.message : 'Database save failed.' }));
+  }
+
+  private recordTransaction(params: {
+    type: TransactionType;
+    customerPhone: string;
+    amountPesewas: number;
+    provider: string;
+    status: TransactionStatus;
+    notes?: string;
+    explicitReference?: string;
+    ussdReference?: string;
+  }): { success: boolean; transaction?: MomoTransaction; error?: string } {
+    const { type, customerPhone, amountPesewas, provider, status, notes, explicitReference, ussdReference } = params;
+    if (ussdReference !== undefined && (!/^[0-9]{4}$/.test(ussdReference) || ussdReference !== customerPhone.replace(/[\s()+-]/g, '').slice(-4))) return { success: false, error: 'Invalid USSD reference.' };
+
+    if (!Number.isSafeInteger(amountPesewas) || amountPesewas <= 0) {
+      return { success: false, error: 'Amount must be greater than 0 pesewas' };
+    }
+
+    const ref = explicitReference || generateReference(this.state.transactions.length + 1);
+
+    // Duplicate reference check
+    if (this.state.transactions.some(t => t.reference === ref)) {
+      return { success: false, error: `Duplicate reference detected: ${ref}` };
+    }
+
+    const nowIso = new Date().toISOString();
+    const currentCash = parseInt(this.state.settings.physical_cash_pesewas || '0', 10);
+    const currentFloat = parseInt(this.state.settings.momo_float_pesewas || '0', 10);
+
+    let newCash = currentCash;
+    let newFloat = currentFloat;
+
+    if (status === 'SUCCESSFUL') {
+      if (type === 'CASH_IN') {
+        newCash = currentCash + amountPesewas;
+        newFloat = currentFloat - amountPesewas;
+      } else if (type === 'CASH_OUT') {
+        newCash = currentCash - amountPesewas;
+        newFloat = currentFloat + amountPesewas;
+      }
+
+      if (![currentCash, currentFloat, newCash, newFloat].every(Number.isSafeInteger)) {
+        return { success: false, error: 'Balance would exceed safe integer pesewas.' };
+      }
+
+      this.state.settings.physical_cash_pesewas = newCash.toString();
+      this.state.settings.momo_float_pesewas = newFloat.toString();
+
+      this.state.ledger.push({
+        id: this.state.ledger.length + 1,
+        entryType: 'TRANSACTION',
+        reference: ref,
+        cashBeforePesewas: currentCash,
+        cashAfterPesewas: newCash,
+        floatBeforePesewas: currentFloat,
+        floatAfterPesewas: newFloat,
+        description: `${type === 'CASH_IN' ? 'Cash In to' : 'Cash Out from'} ${customerPhone} (${provider})`,
+        timestamp: nowIso
+      });
+    }
+
+    const newTx: MomoTransaction = {
+      id: Math.max(0, ...this.state.transactions.map(tx => tx.id)) + 1,
+      reference: ref,
+      transactionType: type,
+      ussdReference,
+      customerPhone,
+      amountPesewas,
+      feePesewas: 0,
+      commissionPesewas: 0,
+      status,
+      provider,
+      notes,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+
+    this.state.transactions.push(newTx);
+
+    return { success: true, transaction: newTx };
+  }
+
+  public recordDailyClosingAtomic(params: Parameters<MomoDatabaseManager['recordClosing']>[0]): Promise<ReturnType<MomoDatabaseManager['recordClosing']>> {
+    return this.perform(() => this.recordClosing(params)).catch(error => ({ success: false, error: error instanceof Error ? error.message : 'Database save failed.' }));
+  }
+
+  private recordClosing(params: {
+    closingDate: string;
+    countedCashPesewas: number;
+    countedFloatPesewas: number;
+    notes?: string;
+  }): { success: boolean; closing?: DailyClosing; error?: string } {
+    if (![params.countedCashPesewas, params.countedFloatPesewas].every(value => Number.isSafeInteger(value) && value >= 0)) {
+      return { success: false, error: 'Counted balances must be valid non-negative integer pesewas.' };
+    }
+    const currentCash = parseInt(this.state.settings.physical_cash_pesewas || '0', 10);
+    const currentFloat = parseInt(this.state.settings.momo_float_pesewas || '0', 10);
+
+    const cashDiff = params.countedCashPesewas - currentCash;
+    const floatDiff = params.countedFloatPesewas - currentFloat;
+
+    const todayTxs = this.state.transactions.filter(
+      t => t.createdAt.startsWith(params.closingDate) && t.status === 'SUCCESSFUL'
+    );
+    const cashInVol = todayTxs
+      .filter(t => t.transactionType === 'CASH_IN')
+      .reduce((sum, t) => sum + t.amountPesewas, 0);
+    const cashOutVol = todayTxs
+      .filter(t => t.transactionType === 'CASH_OUT')
+      .reduce((sum, t) => sum + t.amountPesewas, 0);
+
+    const nowIso = new Date().toISOString();
+    const closing: DailyClosing = {
+      id: this.state.closings.length + 1,
+      closingDate: params.closingDate,
+      expectedCashPesewas: currentCash,
+      countedCashPesewas: params.countedCashPesewas,
+      cashDifferencePesewas: cashDiff,
+      expectedFloatPesewas: currentFloat,
+      countedFloatPesewas: params.countedFloatPesewas,
+      floatDifferencePesewas: floatDiff,
+      totalCashInVolumePesewas: cashInVol,
+      totalCashOutVolumePesewas: cashOutVol,
+      totalTransactionsCount: todayTxs.length,
+      notes: params.notes,
+      closedAt: nowIso
+    };
+
+    // Remove existing closing for same date if any
+    this.state.closings = this.state.closings.filter(c => c.closingDate !== params.closingDate);
+    this.state.closings.push(closing);
+
+    // Update balances to counted
+    this.state.settings.physical_cash_pesewas = params.countedCashPesewas.toString();
+    this.state.settings.momo_float_pesewas = params.countedFloatPesewas.toString();
+
+    this.state.ledger.push({
+      id: this.state.ledger.length + 1,
+      entryType: 'CLOSING',
+      reference: `CLOSE-${params.closingDate}`,
+      cashBeforePesewas: currentCash,
+      cashAfterPesewas: params.countedCashPesewas,
+      floatBeforePesewas: currentFloat,
+      floatAfterPesewas: params.countedFloatPesewas,
+      description: `Daily Closing reconciliation for ${params.closingDate}`,
+      timestamp: nowIso
+    });
+
+    return { success: true, closing };
+  }
+
+  public exportFullBackupJson(): string {
+    const payload = {
+      version: 1,
+      appName: 'EA-Soft MoMo Agent Manager',
+      exportedAt: new Date().toISOString(),
+      settings: this.getSettings(),
+      balances: this.getBalance(),
+      transactions: this.state.transactions,
+      adjustments: this.state.adjustments,
+      dailyClosings: this.state.closings,
+      ledger: this.state.ledger
+    };
+    return JSON.stringify(payload, null, 2);
+  }
+
+  public restoreBackupAtomic(backupData: any, mode: RestoreMode): Promise<{ success: boolean; message?: string; error?: string }> {
+    return this.perform(() => this.restoreBackup(backupData, mode)).catch(error => ({ success: false, error: error instanceof Error ? error.message : 'Database restore failed.' }));
+  }
+
+  private restoreBackup(backupData: any, mode: RestoreMode): { success: boolean; message?: string; error?: string } {
+    try {
+      if (!backupData || !backupData.transactions) {
+        return { success: false, error: 'Invalid backup structure' };
+      }
+
+      if (mode === 'OVERWRITE') {
+        this.state.transactions = backupData.transactions || [];
+        this.state.adjustments = backupData.adjustments || [];
+        this.state.closings = backupData.dailyClosings || [];
+        this.state.ledger = backupData.ledger || [];
+        if (backupData.balances) {
+          this.state.settings.physical_cash_pesewas = backupData.balances.cashPesewas.toString();
+          this.state.settings.momo_float_pesewas = backupData.balances.floatPesewas.toString();
+        }
+        if (backupData.settings) {
+          const names: Record<string, string> = { agentName: 'agent_name', storeName: 'storeName', agentPhone: 'agent_phone', defaultProvider: 'default_provider', isSetupCompleted: 'is_setup_done', estimatedCommissionRate: 'commission_rate', themeMode: 'theme_mode' };
+          for (const [key, value] of Object.entries(backupData.settings)) {
+            if (names[key]) this.state.settings[names[key]] = String(value);
+          }
+        }
+        return { success: true, message: `Database completely overwritten with ${this.state.transactions.length} transactions.` };
+      } else {
+        // MERGE
+        let imported = 0;
+        let skipped = 0;
+        for (const tx of backupData.transactions) {
+          if (!this.state.transactions.some(t => t.reference === tx.reference)) {
+            this.state.transactions.push({ ...tx, id: Math.max(0, ...this.state.transactions.map(existing => existing.id)) + 1 });
+            imported++;
+          } else {
+            skipped++;
+          }
+        }
+        if (backupData.dailyClosings) {
+          for (const c of backupData.dailyClosings) {
+            if (!this.state.closings.some(existing => existing.closingDate === c.closingDate)) {
+              this.state.closings.push(c);
+            }
+          }
+        }
+        return { success: true, message: `Merge complete: ${imported} transactions imported (${skipped} duplicates skipped).` };
+      }
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  }
+
+  public resetAllData(): Promise<void> {
+    return this.perform(() => this.resetState());
+  }
+
+  private resetState() {
+    this.state = {
+      settings: {
+        physical_cash_pesewas: '0',
+        momo_float_pesewas: '0',
+        agent_name: 'MoMo Agent',
+        storeName: 'EA-Soft MoMo Agency',
+        agent_phone: '',
+        default_provider: 'MTN',
+        is_setup_done: 'false',
+        theme_mode: 'SYSTEM'
+      },
+      transactions: [],
+      adjustments: [],
+      closings: [],
+      ledger: []
+    };
+  }
+}
+
+export const db = new MomoDatabaseManager();

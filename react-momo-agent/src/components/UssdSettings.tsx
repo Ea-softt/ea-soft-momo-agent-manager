@@ -1,0 +1,57 @@
+import React, { useEffect, useState } from 'react';
+import { UssdService } from '../services/UssdService';
+import { USSD_NETWORKS } from '../services/ussdProfiles';
+import type { UssdAction, UssdNetwork } from '../services/ussdProfiles';
+
+export function UssdSettings() {
+  const [network, setNetwork] = useState<UssdNetwork>('MTN');
+  const [action, setAction] = useState<UssdAction>('CASH_IN');
+  const [profiles, setProfiles] = useState(UssdService.loadProfiles);
+  const [message, setMessage] = useState('');
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    if (!UssdService.isAndroid()) return;
+    let alive = true;
+    const refresh = () => UssdService.getStatus().then(result => { if (alive) setEnabled(result.accessibilityEnabled); }).catch(() => {});
+    void refresh();
+    const timer = window.setInterval(refresh, 2000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
+  const profile = profiles[network][action];
+  const update = (field: 'code' | 'menu', value: string) => setProfiles(current => ({
+    ...current, [network]: { ...current[network], [action]: { ...current[network][action], [field]: value } }
+  }));
+  const inputStyle = { width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #ccc', marginTop: '6px' };
+  return <section style={{ background: '#fff', color: '#000', padding: '20px', borderRadius: '16px', border: '1px solid #e0e0e0' }}>
+    <h3>Android USSD</h3>
+    <p style={{ margin: '10px 0', fontSize: '13px' }}>MTN uses *171#: cash-in option 3 or cash-out option 2, option 1 for Mobile Money User, customer number twice, amount, then the last four customer-number digits as reference. Adjust prompt labels if your phone displays different wording.</p>
+    <p style={{ margin: '10px 0', fontSize: '13px' }}>Set up the exact agent menu for each network and transaction. Select the matching agent SIM when Android asks. Automatic entry stops before confirmation and PIN; you enter those in the carrier prompt.</p>
+    <label>Agent SIM network
+      <select value={network} onChange={e => setNetwork(e.target.value as UssdNetwork)} style={inputStyle}>
+        {USSD_NETWORKS.map(value => <option key={value}>{value}</option>)}
+      </select>
+    </label>
+    <label>Transaction
+      <select value={action} onChange={e => setAction(e.target.value as UssdAction)} style={inputStyle}>
+        <option value="CASH_IN">Cash in</option><option value="CASH_OUT">Cash out</option>
+      </select>
+    </label>
+    <label>Verified agent shortcode
+      <input value={profile.code} onChange={e => update('code', e.target.value)} placeholder="*171# (only if correct for this network)" style={inputStyle} />
+    </label>
+    <label>Menu steps before final confirmation / PIN
+      <textarea value={profile.menu} onChange={e => update('menu', e.target.value)} rows={6}
+        placeholder={'Cash In => 3\nMobile Money User => 1\nMobile Number => {{phone}}\nRe-enter => {{phoneConfirm}}\nAmount => {{amount}}\nReference => {{reference}}'} style={inputStyle} />
+    </label>
+    <p style={{ fontSize: '13px', margin: '10px 0' }}>One step per line: expected prompt text =&gt; menu option, {'{{phone}}'}, {'{{phoneConfirm}}'} (repeat the same number), {'{{amount}}'}, or {'{{reference}}'} (last four number digits). Final transaction confirmation and PIN stay manual. Never put a PIN in these settings.</p>
+    <button onClick={() => {
+      try { UssdService.saveProfile(network, action, profile); setMessage(`${network} ${action === 'CASH_IN' ? 'cash-in' : 'cash-out'} settings saved.`); }
+      catch (error) { setMessage(error instanceof Error ? error.message : 'Could not save settings.'); }
+    }} style={{ ...inputStyle, background: '#0a2540', color: '#fff' }}>Save USSD settings</button>
+    {UssdService.isAndroid() ? <>
+      <p style={{ fontSize: '13px', margin: '10px 0' }}>USSD assistance: {enabled ? 'enabled' : 'disabled'}. Enabling it lets this app read phone menu labels and enter your configured replies during a transaction you start. It does not read PIN fields or save screen contents.</p>
+      <button style={inputStyle} onClick={() => UssdService.openSettings().catch(error => setMessage(error.message))}>Open Android Accessibility settings</button>
+    </> : <p style={{ fontSize: '13px', margin: '10px 0' }}>USSD automation runs in the installed Android app. It is unavailable in the browser and on iPhone.</p>}
+    {message && <p role="status" style={{ marginTop: '10px' }}>{message}</p>}
+  </section>;
+}

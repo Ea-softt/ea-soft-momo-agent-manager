@@ -1,0 +1,26 @@
+{
+  "name": "easoft-momo-agent-manager-root",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Root commands for the application in react-momo-agent",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "install:app": "npm --prefix react-momo-agent ci",
+    "dev": "npm --prefix react-momo-agent run dev",
+    "build": "npm --prefix react-momo-agent run build",
+    "test:ussd": "npm --prefix react-momo-agent run test:ussd",
+    "test": "npm --prefix react-momo-agent test",
+    "preview": "npm --prefix react-momo-agent run preview",
+    "android": "npm --prefix react-momo-agent run android",
+    "ios": "npm --prefix react-momo-agent run ios",
+    "cap:sync": "npm --prefix react-momo-agent run cap:sync",
+    "cap:sync:android": "npm --prefix react-momo-agent run cap:sync:android",
+    "cap:sync:ios": "npm --prefix react-momo-agent run cap:sync:ios",
+    "cap:open:android": "npm --prefix react-momo-agent run cap:open:android",
+    "cap:open:ios": "npm --prefix react-momo-agent run cap:open:ios",
+    "electron:start": "npm --prefix react-momo-agent run electron:start",
+    "electron:build:win": "npm --prefix react-momo-agent run electron:build:win"
+  }
+}
