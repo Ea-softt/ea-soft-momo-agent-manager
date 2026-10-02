@@ -28,7 +28,7 @@ export interface StatePersistence {
 }
 
 /**
- * SQLite Local Database Manager for EA-Soft MoMo Agent
+ * SQLite Local Database Manager for MoMo Agent Manager
  * Database Name: easoft_momo_agent.db
  */
 export class MomoDatabaseManager {
@@ -48,7 +48,7 @@ export class MomoDatabaseManager {
         physical_cash_pesewas: '200000', // GH₵ 2,000.00
         momo_float_pesewas: '300000',    // GH₵ 3,000.00
         agent_name: 'MoMo Agent',
-        storeName: 'EA-Soft MoMo Agency',
+        storeName: '',
         agent_phone: '0241234567',
         default_provider: 'MTN',
         is_setup_done: 'true',
@@ -146,7 +146,7 @@ export class MomoDatabaseManager {
       email: this.state.settings.agent_email || '',
       isAgentProfileCompleted: this.state.settings.agent_profile_completed === 'true',
       agentName: this.state.settings.agent_name || 'MoMo Agent',
-      storeName: this.state.settings.storeName || 'EA-Soft Agency',
+      storeName: ['EA-Soft MoMo Agency', 'EA-Soft Agency'].includes(this.state.settings.storeName) ? '' : this.state.settings.storeName || '',
       agentPhone: this.state.settings.agent_phone || '',
       defaultProvider: this.state.settings.default_provider || 'MTN',
       isSetupCompleted: this.state.settings.is_setup_done === 'true',
@@ -369,7 +369,7 @@ export class MomoDatabaseManager {
   public exportFullBackupJson(): string {
     const payload = {
       version: 1,
-      appName: 'EA-Soft MoMo Agent Manager',
+      appName: 'MoMo Agent Manager',
       exportedAt: new Date().toISOString(),
       settings: this.getSettings(),
       balances: this.getBalance(),
@@ -443,7 +443,7 @@ export class MomoDatabaseManager {
         physical_cash_pesewas: '0',
         momo_float_pesewas: '0',
         agent_name: 'MoMo Agent',
-        storeName: 'EA-Soft MoMo Agency',
+        storeName: '',
         agent_phone: '',
         default_provider: 'MTN',
         is_setup_done: 'false',

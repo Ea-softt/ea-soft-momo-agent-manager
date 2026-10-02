@@ -1,4 +1,4 @@
-﻿# EA-Soft MoMo Agent Manager
+# MoMo Agent Manager
 
 The application lives in `react-momo-agent/`. React and TypeScript power the UI,
 Capacitor packages it for Android and iPhone, and Electron packages it for Windows.

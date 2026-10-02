@@ -218,7 +218,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         if (readiness.recordReference && db.getAllTransactions().some(tx => tx.reference === readiness.recordReference)) await UssdService.acknowledgeResult(readiness.recordReference);
         if (!readiness.accessibilityEnabled) {
           await UssdService.openSettings();
-          showToast('Enable EA-Soft USSD assistance once, then return and start the transaction.');
+          showToast('Enable MoMo Agent Manager USSD assistance once, then return and start the transaction.');
           return;
         }
       } catch (error) { showToast(error instanceof Error ? error.message : 'Cannot check USSD assistance.'); return; }
@@ -323,7 +323,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `EA-Soft-MoMo-Backup-${todayDateString()}.json`;
+    a.download = `MoMo-Agent-Manager-Backup-${todayDateString()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('💾 Database backup downloaded successfully!');
@@ -388,9 +388,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       {/* App Header */}
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
-          <h1 style={{ fontSize: '22px', fontWeight: '800', color: 'var(--heading)' }}>EA-Soft MoMo Agent Manager</h1>
-          <p style={{ fontSize: '13px', color: 'var(--muted)' }}>{settings.storeName} • Agent: {settings.agentName}</p>
-          {settings.companyName && <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px' }}>{settings.companyName}</p>}
+          <h1 style={{ fontSize: '22px', fontWeight: '800', color: 'var(--heading)' }}>MoMo Agent Manager</h1>
+          <p style={{ fontSize: '13px', color: 'var(--muted)' }}>Agent: {settings.companyName || settings.agentName}</p>
         </div>
       </header>
 
@@ -894,7 +893,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               <p><b>Type:</b> {pendingConfirmation.type}</p>
               <p><b>Customer:</b> {pendingConfirmation.phone} ({pendingConfirmation.provider})</p>
               <p><b>Amount:</b> <span style={{ fontSize: '16px', fontWeight: 'bold', color: 'var(--heading)' }}>{pesewasToGhc(pendingConfirmation.amountPesewas)}</span></p>
-              <p><b>EA-Soft Ref:</b> {pendingConfirmation.reference}</p>
+              <p><b>App reference:</b> {pendingConfirmation.reference}</p>
               {pendingConfirmation.ussdReference && <p><b>USSD Reference:</b> {pendingConfirmation.ussdReference}</p>}
             </div>
 

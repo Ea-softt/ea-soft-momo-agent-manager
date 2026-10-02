@@ -1,10 +1,10 @@
 let counter = 1;
 
 /**
- * Generates an automatic, unique EA-Soft reference.
+ * Generates an automatic, unique app reference.
  * Format: EA-YYYYMMDD-XXXXXX
  * Example: EA-20261001-000001
- * Note: Internal EA-Soft reference, NOT an official telco transaction ID.
+ * Note: Internal app reference, NOT an official telco transaction ID.
  */
 export function generateReference(seqIndex?: number): string {
   const now = new Date();

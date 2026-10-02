@@ -169,7 +169,7 @@ class AgentAuthPlugin : Plugin() {
                 } catch (e: Exception) { call.reject(e.message ?: "Fingerprint verification failed. Use your app password.", e) }
             }
         })
-        val info = BiometricPrompt.PromptInfo.Builder().setTitle(if (enrolling) "Enable fingerprint sign-in" else "Sign in to EA-Soft")
+        val info = BiometricPrompt.PromptInfo.Builder().setTitle(if (enrolling) "Enable fingerprint sign-in" else "Sign in to MoMo Agent Manager")
             .setSubtitle("Verify with your phone's enrolled biometric")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .setNegativeButtonText("Use app password").build()

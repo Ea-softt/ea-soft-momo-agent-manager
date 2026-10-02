@@ -2,7 +2,7 @@
   "name": "easoft-momo-agent-manager",
   "version": "1.0.0",
   "private": true,
-  "description": "EA-Soft MoMo Agent Manager - Cross-platform React + TypeScript + SQLite for Mobile (Android, iPhone) and Windows PC",
+  "description": "MoMo Agent Manager - Cross-platform React + TypeScript + SQLite for Mobile (Android, iPhone) and Windows PC",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
@@ -27,7 +27,7 @@
   },
   "build": {
     "appId": "com.easoft.momoagent",
-    "productName": "EA-Soft MoMo Agent Manager",
+    "productName": "MoMo Agent Manager",
     "directories": {
       "output": "release"
     },

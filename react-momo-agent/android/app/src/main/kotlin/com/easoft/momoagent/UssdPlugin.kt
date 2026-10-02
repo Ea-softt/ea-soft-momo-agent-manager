@@ -124,7 +124,7 @@ class UssdPlugin : Plugin() {
             try {
                 AgentAuthSession.requireUnlocked()
                 require(context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) { "This device has no phone/SIM support" }
-                require(UssdAccessibilityService.connected) { "Enable EA-Soft USSD assistance in Android Accessibility settings first" }
+                require(UssdAccessibilityService.connected) { "Enable MoMo Agent Manager USSD assistance in Android Accessibility settings first" }
                 val code = call.getString("code") ?: ""
                 require(Regex("^\\*[0-9]{2,8}#$").matches(code)) { "Use a verified root USSD shortcode, such as *123#" }
                 val phone = call.getString("phone") ?: ""

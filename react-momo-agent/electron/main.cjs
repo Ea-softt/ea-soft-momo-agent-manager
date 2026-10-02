@@ -9,7 +9,7 @@ function createWindow() {
     height: 820,
     minWidth: 800,
     minHeight: 600,
-    title: 'EA-Soft MoMo Agent Manager',
+    title: 'MoMo Agent Manager',
     backgroundColor: '#f8f9fc',
     webPreferences: {
       nodeIntegration: false,

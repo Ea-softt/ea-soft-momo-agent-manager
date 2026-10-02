@@ -79,7 +79,7 @@ export function AuthGate() {
   return <main className="login-page">
     <section className="account-card login-card">
       <div className="login-symbol"><ShieldCheck size={32} aria-hidden="true" /></div>
-      <p className="login-brand">EA-Soft MoMo Agent Manager</p>
+      <p className="login-brand">MoMo Agent Manager</p>
       <h1>{creating ? 'Create your agent login' : 'Welcome back'}</h1>
       <p className="account-hint">{creating ? 'Create a login for this device, then enter your agent and company details.' : 'Sign in to access your agent records.'}</p>
       {stage === 'loading' ? <p role="status">Opening sign-in…</p> : <>

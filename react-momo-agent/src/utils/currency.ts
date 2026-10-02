@@ -1,5 +1,5 @@
 /**
- * EA-Soft Currency Utility
+ * app Currency Utility
  * Exact integer PESEWAS financial calculations without floating-point errors.
  * GH₵ 1.00 = 100 pesewas
  * GH₵ 10.50 = 1050 pesewas

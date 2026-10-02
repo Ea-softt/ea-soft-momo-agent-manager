@@ -1,5 +1,5 @@
 {
-  "name": "EA-Soft MoMo Agent Manager",
+  "name": "MoMo Agent Manager",
   "description": "Offline native Mobile Money agent management app for Ghana agents. Track Physical Cash, MoMo Float, Cash In, Cash Out, automatic references, daily closing, and USSD dialer integration with SQLite integrity.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

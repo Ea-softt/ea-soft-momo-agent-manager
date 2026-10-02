@@ -1,4 +1,4 @@
-﻿# EA-Soft MoMo Agent Manager
+﻿# MoMo Agent Manager
 
 React + TypeScript application with Capacitor Android/iOS projects and an Electron
 Windows wrapper. Android stores records in its private native SQLite database,
@@ -67,6 +67,10 @@ Use `npm run cap:open:android` or `npm run cap:open:ios` to reopen a project wit
 rebuilding. Signed release APK/AAB files are produced in Android Studio. iOS
 archives and signing are managed in Xcode.
 
+Android launcher artwork is preserved in `resources/icon.png`, outside generated
+build folders. On Windows, run `./scripts/update-android-icon.ps1` after replacing
+it to regenerate the standard, round, and adaptive icons for all screen densities.
+
 ## Current mobile limitations
 
 Android records use SQLite; browser, desktop, and iOS records use localStorage.
@@ -99,7 +103,7 @@ There is no Hubtel or provider API integration and no automatic SMS receipt veri
    MTN requires the six steps above, with reference as the final automatic step.
    The repeated-number prompt must clearly identify number confirmation. Stop the
    profile before final transaction confirmation and PIN entry; never store a PIN.
-5. Save each profile separately, then enable EA-Soft USSD assistance using the
+5. Save each profile separately, then enable MoMo Agent Manager USSD assistance using the
    Accessibility settings button. Android will request Phone permission on first use.
 6. Start a cash-in/cash-out. The first use for each network asks you to choose
    your agent SIM, even on a phone with a default calling SIM. The app remembers
