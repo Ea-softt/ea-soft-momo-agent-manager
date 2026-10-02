@@ -71,6 +71,11 @@ export interface BalanceLedgerEntry {
 export type ThemeMode = 'SYSTEM' | 'LIGHT' | 'DARK';
 
 export interface AppSettings {
+  companyName: string;
+  agentId: string;
+  companyAddress: string;
+  email: string;
+  isAgentProfileCompleted: boolean;
   agentName: string;
   storeName: string;
   agentPhone: string;
@@ -78,6 +83,16 @@ export interface AppSettings {
   isSetupCompleted: boolean;
   estimatedCommissionRate: number;
   themeMode: ThemeMode;
+}
+
+export interface AgentProfile {
+  agentName: string;
+  companyName: string;
+  storeName: string;
+  agentPhone: string;
+  agentId: string;
+  companyAddress: string;
+  email: string;
 }
 
 export type DateRangePreset =

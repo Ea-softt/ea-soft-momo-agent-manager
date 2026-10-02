@@ -11,6 +11,8 @@ import type {
 } from '../types';
 import { generateReference } from '../utils/helpers.ts';
 import { normalizeCustomerNumber, uniqueCustomerNumbers } from '../utils/customerNumbers.ts';
+import { validateAgentProfile } from '../utils/agentProfile.ts';
+import type { AgentProfile } from '../types';
 
 export interface DatabaseState {
   settings: Record<string, string>;
@@ -138,6 +140,11 @@ export class MomoDatabaseManager {
 
   public getSettings(): AppSettings {
     return {
+      companyName: this.state.settings.company_name || '',
+      agentId: this.state.settings.agent_id || '',
+      companyAddress: this.state.settings.company_address || '',
+      email: this.state.settings.agent_email || '',
+      isAgentProfileCompleted: this.state.settings.agent_profile_completed === 'true',
       agentName: this.state.settings.agent_name || 'MoMo Agent',
       storeName: this.state.settings.storeName || 'EA-Soft Agency',
       agentPhone: this.state.settings.agent_phone || '',
@@ -150,6 +157,17 @@ export class MomoDatabaseManager {
 
   public setSetting(key: string, value: string): Promise<void> {
     return this.perform(() => { this.state.settings[key] = value; });
+  }
+
+  public setAgentProfile(profile: AgentProfile): Promise<void> {
+    const clean = validateAgentProfile(profile);
+    return this.perform(() => {
+      Object.assign(this.state.settings, {
+        agent_name: clean.agentName, company_name: clean.companyName, storeName: clean.storeName,
+        agent_phone: clean.agentPhone, agent_id: clean.agentId, company_address: clean.companyAddress,
+        agent_email: clean.email, agent_profile_completed: 'true'
+      });
+    });
   }
 
   public getSavedCustomerNumbers(): string[] {
@@ -206,7 +224,9 @@ export class MomoDatabaseManager {
     explicitReference?: string;
     ussdReference?: string;
   }): { success: boolean; transaction?: MomoTransaction; error?: string } {
-    const { type, customerPhone, amountPesewas, provider, status, notes, explicitReference, ussdReference } = params;
+    const { type, customerPhone: enteredPhone, amountPesewas, provider, status, notes, explicitReference, ussdReference } = params;
+    const customerPhone = normalizeCustomerNumber(enteredPhone);
+    if (!customerPhone) return { success: false, error: 'Customer phone must have exactly 10 digits, starting with 0.' };
     if (ussdReference !== undefined && (!/^[0-9]{4}$/.test(ussdReference) || ussdReference !== customerPhone.replace(/[\s()+-]/g, '').slice(-4))) return { success: false, error: 'Invalid USSD reference.' };
 
     if (!Number.isSafeInteger(amountPesewas) || amountPesewas <= 0) {
@@ -381,7 +401,7 @@ export class MomoDatabaseManager {
           this.state.settings.momo_float_pesewas = backupData.balances.floatPesewas.toString();
         }
         if (backupData.settings) {
-          const names: Record<string, string> = { agentName: 'agent_name', storeName: 'storeName', agentPhone: 'agent_phone', defaultProvider: 'default_provider', isSetupCompleted: 'is_setup_done', estimatedCommissionRate: 'commission_rate', themeMode: 'theme_mode' };
+          const names: Record<string, string> = { agentName: 'agent_name', storeName: 'storeName', agentPhone: 'agent_phone', defaultProvider: 'default_provider', isSetupCompleted: 'is_setup_done', estimatedCommissionRate: 'commission_rate', themeMode: 'theme_mode', companyName: 'company_name', agentId: 'agent_id', companyAddress: 'company_address', email: 'agent_email', isAgentProfileCompleted: 'agent_profile_completed' };
           for (const [key, value] of Object.entries(backupData.settings)) {
             if (names[key]) this.state.settings[names[key]] = String(value);
           }

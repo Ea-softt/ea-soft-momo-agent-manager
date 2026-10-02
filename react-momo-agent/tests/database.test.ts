@@ -14,6 +14,56 @@ function memoryStore(): StatePersistence & { state: DatabaseState | null; fail: 
 }
 const transaction = { type: 'CASH_IN' as const, customerPhone: '0241234567', amountPesewas: 10001, provider: 'MTN', status: 'SUCCESSFUL' as const, explicitReference: 'EA-20261001-000001' };
 
+test('invalid customer numbers cannot save a transaction or change balances', async () => {
+  const manager = new MomoDatabaseManager(); await manager.initialize(memoryStore());
+  const balance = manager.getBalance();
+  for (const customerPhone of ['024123456', '02412345678', '2412345670', '024123456x']) {
+    const result = await manager.recordTransactionAtomic({ ...transaction, customerPhone });
+    assert.equal(result.success, false);
+    assert.match(result.error!, /10 digits/);
+  }
+  assert.deepEqual(manager.getBalance(), balance);
+  assert.equal(manager.getAllTransactions().length, 0);
+});
+test('existing international-format drafts save as ten-digit local numbers without losing leading zeros', async () => {
+  const manager = new MomoDatabaseManager(); await manager.initialize(memoryStore());
+  const result = await manager.recordTransactionAtomic({ ...transaction, customerPhone: '+233 24 123 0007', ussdReference: '0007' });
+  assert.equal(result.success, true);
+  assert.equal(result.transaction?.customerPhone, '0241230007');
+  assert.equal(result.transaction?.ussdReference, '0007');
+});
+
+const agentProfile = { agentName: 'Agent Test', companyName: 'Test Company', storeName: 'Main Branch', agentPhone: '+233241234567', agentId: 'MTN-001', companyAddress: 'Accra', email: 'agent@example.com' };
+test('agent and company details save atomically, survive reload and backup, and preserve transactions and balances', async () => {
+  const storage = memoryStore(); const manager = new MomoDatabaseManager();
+  await manager.initialize(storage); await manager.recordTransactionAtomic(transaction);
+  const balance = manager.getBalance();
+  await manager.setAgentProfile(agentProfile);
+  const reopened = new MomoDatabaseManager(); await reopened.initialize(storage);
+  assert.equal(reopened.getSettings().companyName, 'Test Company');
+  assert.equal(reopened.getSettings().agentPhone, '0241234567');
+  assert.equal(reopened.getSettings().isAgentProfileCompleted, true);
+  assert.deepEqual(reopened.getBalance(), balance);
+  assert.equal(reopened.getAllTransactions().length, 1);
+  const backup = JSON.parse(reopened.exportFullBackupJson());
+  const restored = new MomoDatabaseManager(); await restored.initialize(memoryStore());
+  assert.equal((await restored.restoreBackupAtomic(backup, 'OVERWRITE')).success, true);
+  assert.equal(restored.getSettings().companyName, 'Test Company');
+  assert.equal(restored.getSettings().agentId, 'MTN-001');
+  assert.equal(restored.getSettings().isAgentProfileCompleted, true);
+  assert.equal(backup.settings.password, undefined);
+});
+test('invalid or uncommitted profiles cannot mark setup complete or change existing details', async () => {
+  const storage = memoryStore(); const manager = new MomoDatabaseManager(); await manager.initialize(storage);
+  assert.throws(() => manager.setAgentProfile({ ...agentProfile, companyName: '' }), /company name/);
+  assert.throws(() => manager.setAgentProfile({ ...agentProfile, agentPhone: '1234' }), /valid Ghana/);
+  assert.throws(() => manager.setAgentProfile({ ...agentProfile, email: 'invalid' }), /email/);
+  storage.fail = true;
+  await assert.rejects(manager.setAgentProfile(agentProfile), /Storage full/);
+  assert.equal(manager.getSettings().isAgentProfileCompleted, false);
+  assert.equal(manager.getSettings().companyName, '');
+});
+
 test('saved customer numbers survive reload, deduplicate aliases, and do not change balances', async () => {
   const store = memoryStore();
   const manager = new MomoDatabaseManager();

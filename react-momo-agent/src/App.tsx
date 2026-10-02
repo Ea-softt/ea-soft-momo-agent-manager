@@ -29,8 +29,10 @@ import type { PendingTransaction } from './services/pendingTransaction';
 import { matchedCarrierResult } from './services/carrierResult';
 import { CustomerNumberInput } from './components/CustomerNumberInput';
 import { Home, History, ClipboardCheck, Settings, Sun, Moon } from 'lucide-react';
+import { AgentProfileForm } from './components/AgentProfileForm';
+import { SecuritySettings } from './components/SecuritySettings';
 
-export default function App() {
+export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [tab, setTab] = useState<'home' | 'transactions' | 'closing' | 'settings'>('home');
   const [balance, setBalance] = useState<Balance>(db.getBalance());
   const [settings, setSettings] = useState<AppSettings>(db.getSettings());
@@ -131,6 +133,7 @@ export default function App() {
 
   // Sync theme
   useEffect(() => {
+    try { localStorage.setItem('easoft_theme_mode', settings.themeMode); } catch { /* The saved database preference still applies. */ }
     const preference = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
       const dark = settings.themeMode === 'DARK' || (settings.themeMode === 'SYSTEM' && preference.matches);
@@ -202,8 +205,8 @@ export default function App() {
       showToast('❌ Please enter a valid amount greater than GH₵ 0.00');
       return;
     }
-    if (!phoneInput || phoneInput.length < 9) {
-      showToast('❌ Please enter a valid customer phone number');
+    if (!/^0[0-9]{9}$/.test(phoneInput)) {
+      showToast('Enter exactly 10 customer phone digits, starting with 0.');
       return;
     }
 
@@ -387,6 +390,7 @@ export default function App() {
         <div>
           <h1 style={{ fontSize: '22px', fontWeight: '800', color: 'var(--heading)' }}>EA-Soft MoMo Agent Manager</h1>
           <p style={{ fontSize: '13px', color: 'var(--muted)' }}>{settings.storeName} • Agent: {settings.agentName}</p>
+          {settings.companyName && <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px' }}>{settings.companyName}</p>}
         </div>
       </header>
 
@@ -679,6 +683,10 @@ export default function App() {
       {/* TAB CONTENT: SETTINGS & BACKUP */}
       {tab === 'settings' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <AgentProfileForm initial={settings} onSave={async profile => {
+            await db.setAgentProfile(profile); refreshData();
+          }} />
+          <SecuritySettings onSignOut={onSignOut} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} />
           <UssdSettings />
           {/* Backup & Restore Box */}
           <div style={{ background: 'var(--surface)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border)' }}>

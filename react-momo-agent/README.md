@@ -23,6 +23,25 @@ an Apple signing team and iPhone or simulator in Xcode and click Run.
 
 ## Layout
 
+On first use, create a device-local login with your Ghana phone number and an app
+password (8–128 characters), then complete the agent/company information form.
+This password is separate from your carrier MoMo PIN. Existing transactions and
+balances are retained. Settings lets you edit the agent name, company, shop,
+contact number, merchant ID, address, and email. Editing the contact number does
+not change the sign-in phone number.
+
+On Android, enroll a fingerprint in the phone's security settings, then use
+Settings → Sign-in & security → Enable fingerprint sign-in. Android verifies an
+enrolled strong biometric and unlocks a per-use Android Keystore key. Password
+sign-in remains available if biometrics are cancelled or unavailable. Sign out
+from Settings after finishing any pending transaction. A fresh app process
+requires sign-in before loading native records or starting USSD.
+
+Android password hashes and biometric credentials are kept in private native
+settings, outside record backups; automatic OS app backup is disabled. Agent
+and company details are included in manual record exports. Browser/desktop
+preview supports local password sign-in, with fingerprint limited to Android.
+
 ```text
 android/                 Capacitor Android native project
 ios/                     Capacitor iOS native project (Swift Package Manager)

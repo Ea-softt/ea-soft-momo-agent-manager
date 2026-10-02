@@ -78,11 +78,12 @@ class AgentDatabaseHelper(context: Context) : SQLiteOpenHelper(context, "easoft_
 class AgentDatabasePlugin : Plugin() {
     private val database by lazy { AgentDatabaseHelper(context) }
     @PluginMethod fun load(call: PluginCall) {
-        try { call.resolve(JSObject().put("state", database.loadState() ?: JSONObject.NULL)) }
+        try { AgentAuthSession.requireUnlocked(); call.resolve(JSObject().put("state", database.loadState() ?: JSONObject.NULL)) }
         catch (e: Exception) { call.reject("Could not open SQLite data; existing records were not reset", e) }
     }
     @PluginMethod fun save(call: PluginCall) {
         try {
+            AgentAuthSession.requireUnlocked()
             val state = call.getObject("state") ?: throw IllegalArgumentException("State is required")
             database.saveState(state)
             call.resolve()

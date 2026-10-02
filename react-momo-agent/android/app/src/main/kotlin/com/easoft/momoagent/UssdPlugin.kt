@@ -105,6 +105,7 @@ class UssdPlugin : Plugin() {
 
     @PluginMethod
     fun start(call: PluginCall) {
+        if (!AgentAuthSession.unlocked) { call.reject("Sign in before starting a transaction"); return }
         if (getPermissionState("phone") != PermissionState.GRANTED || !hasSimPermissions()) {
             requestPermissionForAliases(arrayOf("phone") + simPermissionAliases(), call, "phonePermissionResult")
             return
@@ -121,6 +122,7 @@ class UssdPlugin : Plugin() {
     private fun launch(call: PluginCall) {
         activity.runOnUiThread {
             try {
+                AgentAuthSession.requireUnlocked()
                 require(context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) { "This device has no phone/SIM support" }
                 require(UssdAccessibilityService.connected) { "Enable EA-Soft USSD assistance in Android Accessibility settings first" }
                 val code = call.getString("code") ?: ""
@@ -160,6 +162,7 @@ class UssdPlugin : Plugin() {
                 require(!UssdSession.observing) { "A USSD transaction is already running" }
                 simSelection.select(network(call), false, { handle, _ ->
                     try {
+                        AgentAuthSession.requireUnlocked()
                         require(UssdAccessibilityService.connected) { "USSD assistance was disabled; enable it again before starting" }
                         UssdSession.start(steps, recordReference, phone, amount)
                         try {

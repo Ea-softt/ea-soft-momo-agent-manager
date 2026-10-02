@@ -1,0 +1,50 @@
+.login-page {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(24px + env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+.account-card {
+  width: 100%;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--text);
+}
+.login-page > .account-card { max-width: 460px; }
+.login-card { box-shadow: 0 12px 36px rgba(0,0,0,0.08); }
+.account-card h1 { font-size: 25px; margin-bottom: 8px; }
+.account-card h2 { font-size: 19px; margin-bottom: 8px; }
+.login-symbol {
+  width: 64px; height: 64px; border-radius: 18px; margin-bottom: 18px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--selected-soft); color: var(--heading);
+}
+.login-brand { color: var(--heading); font-size: 13px; font-weight: 700; margin-bottom: 12px; }
+.account-hint { color: var(--muted); font-size: 13px; line-height: 1.5; margin-bottom: 16px; }
+.account-form { display: flex; flex-direction: column; gap: 16px; }
+.account-form label { display: block; font-size: 13px; font-weight: 600; }
+.account-form input {
+  width: 100%; min-height: 48px; margin-top: 7px; padding: 12px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-soft); color: var(--text); font-size: 16px;
+}
+.account-primary, .account-secondary {
+  min-height: 48px; padding: 12px 16px; border-radius: 12px; font-size: 14px;
+  font-weight: 700; cursor: pointer;
+}
+.account-primary { background: #0a2540; color: #fff; border: 1px solid #0a2540; }
+.account-secondary { background: var(--surface); color: var(--heading); border: 1px solid var(--border); }
+.account-card > .account-secondary { width: 100%; margin-top: 12px; margin-bottom: 12px; }
+.biometric-button { display: flex; justify-content: center; align-items: center; gap: 10px; }
+.account-error { font-size: 13px; color: var(--danger); line-height: 1.5; margin: 12px 0; }
+.password-field { position: relative; }
+.password-field input { padding-right: 52px; }
+.password-field button {
+  position: absolute; right: 3px; top: 9px; width: 44px; height: 44px;
+  display: flex; align-items: center; justify-content: center;
+  border: none; background: transparent; color: var(--muted); cursor: pointer;
+}
+.account-card button:disabled { opacity: 0.55; cursor: default; }

@@ -5,6 +5,7 @@ import android.os.Bundle
 
 class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        registerPlugin(AgentAuthPlugin::class.java)
         registerPlugin(UssdPlugin::class.java)
         registerPlugin(AgentDatabasePlugin::class.java)
         super.onCreate(savedInstanceState)
