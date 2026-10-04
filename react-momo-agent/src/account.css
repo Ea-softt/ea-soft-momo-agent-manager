@@ -75,3 +75,16 @@
 .agent-service-dialog { max-width: 440px; max-height: 90dvh; overflow-y: auto; }
 .agent-service-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
 .agent-service-heading h2 { margin-bottom: 0; }
+.premium-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
+  background: var(--selected-soft); color: var(--text); font-size: 13px;
+}
+.premium-banner button { border: 1px solid var(--border); background: var(--surface); color: var(--heading); border-radius: 8px; padding: 8px; }
+.premium-reminder { border-bottom: 2px solid #d97706; }
+.premium-lock {
+  position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center;
+  justify-content: center; padding: 20px; background: var(--surface-soft); overflow-y: auto;
+}
+.premium-lock > .account-card { max-width: 460px; max-height: 95dvh; overflow-y: auto; }
+.premium-lock .account-primary { width: 100%; }

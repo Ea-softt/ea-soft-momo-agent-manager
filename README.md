@@ -68,3 +68,6 @@ the application folder; you can still run its scripts directly from `react-momo-
 See [the app guide](react-momo-agent/README.md) for desktop commands and limitations.
 See [Capacitor environment setup](https://capacitorjs.com/docs/getting-started/environment-setup)
 for native build prerequisites.
+# Premium subscriptions
+
+Premium supports a 30-day trial, an offline reminder in the final five days, offline expiry locking, and Paystack renewal at **GH₵5.50 for another 30 days**. Android stores activated access in a separate private SQLite database; daily checks and restarts require no network. One-time activation/reinstall restoration and verified payments require internet. Trial history remains on the server so reinstalling cannot create a second trial for the same account. See [Premium server setup](premium-server/README.md) for deployment, configuration, account restoration, and tests. Set `VITE_PREMIUM_API_URL` before building to enable enforcement. Keep Paystack secrets on the server.

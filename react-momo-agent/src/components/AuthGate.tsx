@@ -7,6 +7,7 @@ import { db } from '../database/database';
 import { createPersistence } from '../database/persistence';
 import { normalizeCustomerNumber } from '../utils/customerNumbers';
 import { AgentProfileForm } from './AgentProfileForm';
+import { PremiumGate } from './PremiumGate';
 
 export function AuthGate() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -68,7 +69,7 @@ export function AuthGate() {
     setStatus(session); setStage('login'); setError(''); setPassword(''); setConfirmation('');
     setPhone(session.phone);
   };
-  if (stage === 'ready') return <App onSignOut={signOut} />;
+  if (stage === 'ready') return <PremiumGate phone={status?.phone || ''} onSignOut={signOut}><App onSignOut={signOut} /></PremiumGate>;
   if (stage === 'profile') {
     const settings = db.getSettings();
     return <main className="login-page"><AgentProfileForm firstUse initial={{ ...settings,

@@ -1,0 +1,22 @@
+export interface PremiumAccess {
+  phone: string;
+  serverNow: number;
+  expiresAt: number;
+  trialEndsAt: number;
+  active: boolean;
+  plan: 'TRIAL' | 'PREMIUM';
+  reminder: boolean;
+  pricePesewas: number;
+  currency: 'GHS';
+  periodDays: number;
+}
+export function premiumRemaining(access: PremiumAccess, checkedAt: number, monotonicNow: number): number {
+  return Math.max(0, access.expiresAt - access.serverNow - Math.max(0, monotonicNow - checkedAt));
+}
+export function validateAccess(value: PremiumAccess, phone: string): PremiumAccess {
+  if (!value || value.phone !== phone || !Number.isSafeInteger(value.serverNow) || !Number.isSafeInteger(value.expiresAt) ||
+      !Number.isSafeInteger(value.trialEndsAt) || !Number.isSafeInteger(value.pricePesewas) || value.pricePesewas <= 0 ||
+      value.currency !== 'GHS' || value.periodDays !== 30 || !['TRIAL', 'PREMIUM'].includes(value.plan) ||
+      value.active !== (value.expiresAt > value.serverNow)) throw new Error('Could not verify Premium access for this agent.');
+  return value;
+}

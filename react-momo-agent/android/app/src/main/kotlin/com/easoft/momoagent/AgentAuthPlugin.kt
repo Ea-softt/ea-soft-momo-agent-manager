@@ -1,8 +1,11 @@
 package com.easoft.momoagent
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.content.SharedPreferences
 import android.os.Build
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -52,6 +55,63 @@ class AgentAuthPlugin : Plugin() {
             .put("biometricAvailable", code == BiometricManager.BIOMETRIC_SUCCESS).put("biometricReason", reason)
     }
     @PluginMethod fun getStatus(call: PluginCall) { call.resolve(snapshot()) }
+    @PluginMethod fun getPremiumClock(call: PluginCall) {
+        call.resolve(JSObject().put("milliseconds", SystemClock.elapsedRealtime()))
+    }
+    @PluginMethod fun loadPremiumAccess(call: PluginCall) {
+        worker.execute {
+            try {
+                AgentAuthSession.requireUnlocked()
+                val phone = credentials.getString("phone", "") ?: ""
+                val access = PremiumDatabase(context).use { it.load(phone) }
+                call.resolve(JSObject().put("access", access ?: org.json.JSONObject.NULL))
+            } catch (e: Exception) { call.reject(e.message ?: "Could not read offline Premium access", e) }
+        }
+    }
+    @PluginMethod fun savePremiumAccess(call: PluginCall) {
+        worker.execute {
+            try {
+                AgentAuthSession.requireUnlocked()
+                val access = call.getObject("access") ?: error("Missing Premium access")
+                val phone = credentials.getString("phone", "") ?: ""
+                PremiumDatabase(context).use { it.save(phone, access) }
+                call.resolve()
+            } catch (e: Exception) { call.reject(e.message ?: "Could not save offline Premium access", e) }
+        }
+    }
+    // Billing credentials are available only after password/fingerprint unlock, and never
+    // included in record backups. The server owns account/trial history after reinstalling.
+    @PluginMethod fun getPremiumCredential(call: PluginCall) {
+        try {
+            AgentAuthSession.requireUnlocked()
+            val server = call.getString("server") ?: ""
+            val matches = credentials.getString("premium_server", "") == server &&
+                credentials.getString("premium_phone", "") == credentials.getString("phone", "")
+            call.resolve(JSObject().put("token", if (matches) credentials.getString("premium_token", "") else ""))
+        } catch (e: Exception) { call.reject(e.message ?: "Sign in first", e) }
+    }
+    @PluginMethod fun setPremiumCredential(call: PluginCall) {
+        try {
+            AgentAuthSession.requireUnlocked()
+            val server = call.getString("server") ?: ""
+            val value = call.getString("token") ?: ""
+            require(Uri.parse(server).scheme == "https") { "Use a secure Premium server" }
+            require(value.isEmpty() || Regex("[A-Za-z0-9_-]{43}").matches(value)) { "Invalid Premium sign-in" }
+            check(credentials.edit().putString("premium_server", server)
+                .putString("premium_phone", credentials.getString("phone", ""))
+                .putString("premium_token", value).commit()) { "Could not save Premium sign-in" }
+            call.resolve()
+        } catch (e: Exception) { call.reject(e.message ?: "Could not save Premium sign-in", e) }
+    }
+    @PluginMethod fun openPremiumCheckout(call: PluginCall) {
+        try {
+            AgentAuthSession.requireUnlocked()
+            val uri = Uri.parse(call.getString("url") ?: "")
+            require(uri.scheme == "https" && uri.host == "checkout.paystack.com") { "Invalid payment address" }
+            activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
+            call.resolve()
+        } catch (e: Exception) { call.reject(e.message ?: "Could not open the payment browser", e) }
+    }
     @PluginMethod fun createAccount(call: PluginCall) {
         worker.execute {
             try {

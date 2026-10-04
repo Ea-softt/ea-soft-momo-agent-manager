@@ -1,0 +1,82 @@
+package com.easoft.momoagent
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.os.SystemClock
+import android.provider.Settings
+import org.json.JSONObject
+
+/** Separate from financial backups/reset: a restored cashbook cannot renew Premium. */
+class PremiumDatabase(private val appContext: Context) : SQLiteOpenHelper(appContext, "agent_premium.sqlite", null, 2) {
+    override fun onConfigure(db: SQLiteDatabase) { db.execSQL("PRAGMA secure_delete=ON") }
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE premium_access (phone TEXT PRIMARY KEY, payload TEXT NOT NULL, trusted_now INTEGER NOT NULL, wall_checked INTEGER NOT NULL, elapsed_checked INTEGER NOT NULL, boot INTEGER NOT NULL)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            val records = mutableListOf<Pair<String, JSONObject>>()
+            val invalid = mutableListOf<String>()
+            val protectedBefore = PremiumCrypto.hasKey()
+            db.rawQuery("SELECT phone,payload,trusted_now,wall_checked,elapsed_checked,boot FROM premium_access", null).use { row ->
+                while (row.moveToNext()) {
+                    val phone = row.getString(0)
+                    if (protectedBefore) {
+                        // Changing SQLite's version cannot re-enable trusted plaintext input.
+                        try { records.add(phone to PremiumCrypto.open(phone, row.getString(1))) }
+                        catch (e: Exception) { invalid.add(phone) }
+                    } else {
+                        try {
+                            val access = JSONObject(row.getString(1))
+                            require(access.getString("phone") == phone && access.getLong("expiresAt") > 0)
+                            records.add(phone to JSONObject().put("access", access).put("trusted", row.getLong(2))
+                                .put("wall", row.getLong(3)).put("elapsed", row.getLong(4)).put("boot", row.getInt(5)))
+                        } catch (e: Exception) { invalid.add(phone) }
+                    }
+                }
+            }
+            // Discard only unverifiable cached entitlements, never issue a replacement trial.
+            for (phone in invalid) db.delete("premium_access", "phone=?", arrayOf(phone))
+            for ((phone, record) in records) write(db, phone, record)
+        }
+    }
+    private fun write(db: SQLiteDatabase, phone: String, record: JSONObject) {
+        val values = ContentValues().apply {
+            put("phone", phone); put("payload", PremiumCrypto.seal(phone, record))
+            // Legacy columns remain for migration compatibility, but no longer control expiry.
+            put("trusted_now", 0); put("wall_checked", 0); put("elapsed_checked", 0); put("boot", 0)
+        }
+        check(db.insertWithOnConflict("premium_access", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Could not save Premium access" }
+    }
+    private fun boot() = Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    @Synchronized fun save(phone: String, access: JSONObject) {
+        require(access.getString("phone") == phone) { "Premium account does not match this agent" }
+        require(access.getString("currency") == "GHS" && access.getInt("periodDays") == 30) { "Invalid Premium access" }
+        val trusted = access.getLong("serverNow")
+        require(trusted > 0 && access.getLong("expiresAt") > 0 && access.getInt("pricePesewas") > 0) { "Invalid Premium dates" }
+        write(writableDatabase, phone, JSONObject().put("access", access).put("trusted", trusted)
+            .put("wall", System.currentTimeMillis()).put("elapsed", SystemClock.elapsedRealtime()).put("boot", boot()))
+    }
+    @Synchronized fun load(phone: String): JSONObject? {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val result = db.rawQuery("SELECT payload FROM premium_access WHERE phone=?", arrayOf(phone)).use { row ->
+                if (!row.moveToFirst()) null else {
+                    val wall = System.currentTimeMillis(); val elapsed = SystemClock.elapsedRealtime(); val currentBoot = boot()
+                    val record = PremiumCrypto.open(phone, row.getString(0))
+                    val trusted = PremiumClock.advance(record.getLong("trusted"), record.getLong("wall"), record.getLong("elapsed"), record.getInt("boot"), wall, elapsed, currentBoot)
+                    record.put("trusted", trusted).put("wall", wall).put("elapsed", elapsed).put("boot", currentBoot)
+                    write(db, phone, record)
+                    record.getJSONObject("access").apply {
+                        put("serverNow", trusted)
+                        val remaining = getLong("expiresAt") - trusted
+                        put("active", remaining > 0); put("reminder", remaining in 1..(5L * 86_400_000))
+                    }
+                }
+            }
+            db.setTransactionSuccessful(); return result
+        } finally { db.endTransaction() }
+    }
+}
