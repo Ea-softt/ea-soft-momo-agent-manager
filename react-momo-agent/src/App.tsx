@@ -5,6 +5,7 @@ import {
   Balance,
   AppSettings,
   TransactionType,
+  CashTransactionType,
   TransactionStatus,
   DateRangePreset,
   RestoreMode,
@@ -50,7 +51,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [showCustomDateModal, setShowCustomDateModal] = useState(false);
 
   // Cash In / Cash Out Modal State
-  const [activeAction, setActiveAction] = useState<TransactionType | null>(null);
+  const [activeAction, setActiveAction] = useState<CashTransactionType | null>(null);
+  const [editingTransaction, setEditingTransaction] = useState<MomoTransaction | null>(null);
+  const [editedStatus, setEditedStatus] = useState<TransactionStatus>('SUCCESSFUL');
+  const [historyBusy, setHistoryBusy] = useState(false);
   const [phoneInput, setPhoneInput] = useState('');
   const [savedCustomers, setSavedCustomers] = useState(() => db.getSavedCustomerNumbers());
   const amountFieldRef = useRef<HTMLInputElement>(null);
@@ -194,7 +198,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       cashIn,
       cashOut,
       count: todayTxs.length,
-      net: cashIn - cashOut
+      net: todayTxs.reduce((sum, tx) => sum + (tx.transactionType === 'CASH_OUT' ? -tx.amountPesewas : tx.amountPesewas), 0)
     };
   }, [transactions]);
 
@@ -225,7 +229,11 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       } catch (error) { showToast(error instanceof Error ? error.message : 'Cannot check USSD assistance.'); return; }
       finally { checkingRef.current = false; setStartingUssd(false); }
     }
-    const ref = db.createReference();
+    let ref: string;
+    checkingRef.current = true; setStartingUssd(true);
+    try { ref = await db.reserveReference(); }
+    catch { showToast('Could not save the transaction reference. Please try again.'); return; }
+    finally { checkingRef.current = false; setStartingUssd(false); }
     const pending: PendingTransaction = {
       type: activeAction, phone: phoneInput, amountPesewas: pesewas, provider: providerInput,
       reference: ref, ussdReference: launchUssd ? phoneInput.replace(/[\s()+-]/g, '').slice(-4) : undefined,
@@ -258,6 +266,34 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     setAmountInput('');
     setPhoneInput('');
     setNotesInput('');
+  };
+
+  const startFinancialService = async (action: 'PAY_TO_AGENT' | 'AIRTIME', network: 'MTN' | 'Telecel' | 'AT', phone: string, amount: string) => {
+    if (pendingConfirmation || startingRef.current || savingRef.current) throw new Error('Finish the current transaction first.');
+    startingRef.current = true; setStartingUssd(true);
+    try {
+      const readiness = await UssdService.getStatus();
+      if (readiness.recordReference && db.getAllTransactions().some(tx => tx.reference === readiness.recordReference)) await UssdService.acknowledgeResult(readiness.recordReference);
+      const reference = await db.reserveReference();
+      const pending: PendingTransaction = { type: action, phone, amountPesewas: ghcInputToPesewas(amount), provider: network, reference, ussdStarted: true };
+      savePending(localStorage, pending);
+      try {
+        const snapshot = await UssdService.startAgentService(action, network, phone, amount, reference);
+        setUssdStatus(snapshot.status); setCarrierResult(snapshot);
+      } catch (error) { try { clearPending(localStorage); } catch {} throw error; }
+      setPendingConfirmation(pending); rememberCustomer(phone);
+    } finally { startingRef.current = false; setStartingUssd(false); }
+  };
+
+  const changeHistory = async (reference: string, status?: TransactionStatus) => {
+    if (historyBusy) return;
+    setHistoryBusy(true);
+    try {
+      const result = status === undefined ? await db.deleteTransactionAtomic(reference) : await db.updateTransactionStatusAtomic(reference, status);
+      if (!result.success) { showToast(result.error || 'Could not update transaction.'); return; }
+      refreshData(); setEditingTransaction(null);
+      showToast(status === undefined ? 'Transaction deleted. Balances corrected.' : 'Transaction updated. Balances corrected.');
+    } finally { setHistoryBusy(false); }
   };
 
   // Complete Transaction Confirmation
@@ -390,7 +426,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <AgentServicesMenu defaultNetwork={settings.defaultProvider} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} />
+            <AgentServicesMenu defaultNetwork={settings.defaultProvider} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} onStartFinancial={startFinancialService} />
             <h1 style={{ fontSize: '22px', fontWeight: '800', color: 'var(--heading)' }}>MoMo Agent Manager</h1>
           </div>
           <p style={{ fontSize: '13px', color: 'var(--muted)' }}>Agent: {settings.companyName || settings.agentName}</p>
@@ -493,8 +529,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                   <p style={{ fontSize: '11px', color: 'var(--muted)' }}>{tx.reference} • {formatTimeOnly(tx.createdAt)}</p>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <p style={{ fontWeight: 'bold', color: tx.transactionType === 'CASH_IN' ? 'var(--success)' : 'var(--cash-out)' }}>
-                    {tx.transactionType === 'CASH_IN' ? '+' : '-'} {pesewasToGhc(tx.amountPesewas)}
+                  <p style={{ fontWeight: 'bold', color: tx.transactionType === 'CASH_OUT' ? 'var(--cash-out)' : 'var(--success)' }}>
+                    {tx.transactionType === 'CASH_OUT' ? '-' : '+'} {pesewasToGhc(tx.amountPesewas)}
                   </p>
                   <span style={{ fontSize: '10px', fontWeight: 'bold', padding: '2px 6px', borderRadius: '4px', background: tx.status === 'SUCCESSFUL' ? 'var(--success-soft)' : 'var(--danger-soft)', color: tx.status === 'SUCCESSFUL' ? 'var(--success)' : 'var(--danger)' }}>
                     {tx.status}
@@ -544,6 +580,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             >
               Cash Out
             </button>
+            {(['PAY_TO_AGENT', 'AIRTIME'] as const).map(type => <button key={type} onClick={() => setTypeFilter(type)}
+              style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border)', background: typeFilter === type ? '#0a2540' : 'var(--surface)', color: typeFilter === type ? '#fff' : 'var(--text)' }}>
+              {type === 'PAY_TO_AGENT' ? 'Pay To Agent' : 'Airtime'}
+            </button>)}
           </div>
 
           {/* Filter Chips: Date Range */}
@@ -600,16 +640,23 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 >
                   <div>
                     <span style={{ fontWeight: 'bold', fontSize: '15px' }}>{tx.customerPhone} ({tx.provider})</span>
+                    <p style={{ fontSize: '12px' }}>{tx.transactionType.replace(/_/g, ' ')}</p>
                     <p style={{ fontSize: '12px', color: 'var(--muted)' }}>{tx.reference} • {formatDisplayDate(tx.createdAt)}</p>
                     {tx.notes && <p style={{ fontSize: '11px', color: 'var(--muted)' }}>Note: {tx.notes}</p>}
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <p style={{ fontWeight: 'bold', fontSize: '16px', color: tx.transactionType === 'CASH_IN' ? 'var(--success)' : 'var(--cash-out)' }}>
-                      {tx.transactionType === 'CASH_IN' ? '+' : '-'} {pesewasToGhc(tx.amountPesewas)}
+                    <p style={{ fontWeight: 'bold', fontSize: '16px', color: tx.transactionType === 'CASH_OUT' ? 'var(--cash-out)' : 'var(--success)' }}>
+                      {tx.transactionType === 'CASH_OUT' ? '-' : '+'} {pesewasToGhc(tx.amountPesewas)}
                     </p>
                     <span style={{ fontSize: '10px', fontWeight: 'bold', padding: '3px 8px', borderRadius: '4px', background: tx.status === 'SUCCESSFUL' ? 'var(--success-soft)' : 'var(--danger-soft)', color: tx.status === 'SUCCESSFUL' ? 'var(--success)' : 'var(--danger)' }}>
                       {tx.status}
                     </span>
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '10px', justifyContent: 'flex-end' }}>
+                      <button className="history-action" disabled={historyBusy} onClick={() => { setEditingTransaction(tx); setEditedStatus(tx.status); }}>Edit</button>
+                      <button className="history-action" disabled={historyBusy} style={{ color: 'var(--danger)' }} onClick={() => {
+                        if (window.confirm(`Delete ${tx.reference}? Its balance effect will be reversed. This changes your records only.`)) void changeHistory(tx.reference);
+                      }}>Delete</button>
+                    </div>
                   </div>
                 </div>
               ))
@@ -765,6 +812,20 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       )}
 
       {/* MODAL: CASH IN / CASH OUT FORM */}
+      {editingTransaction && <div className="agent-service-overlay">
+        <section className="account-card agent-service-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-transaction-title">
+          <h2 id="edit-transaction-title">Edit transaction</h2>
+          <p className="account-hint">{editingTransaction.reference} · {pesewasToGhc(editingTransaction.amountPesewas)}</p>
+          <p className="account-hint">Changing the status corrects your cash and float balances. It does not change the carrier transaction.</p>
+          <form className="account-form" onSubmit={event => { event.preventDefault(); void changeHistory(editingTransaction.reference, editedStatus); }}>
+            <label>Status<select autoFocus value={editedStatus} disabled={historyBusy} onChange={event => setEditedStatus(event.target.value as TransactionStatus)}>
+              {(['SUCCESSFUL', 'FAILED', 'CANCELLED', 'REVERSED'] as const).map(status => <option key={status} value={status}>{status}</option>)}
+            </select></label>
+            <button className="account-primary" disabled={historyBusy}>{historyBusy ? 'Saving…' : 'Save changes'}</button>
+            <button type="button" className="account-secondary" disabled={historyBusy} onClick={() => setEditingTransaction(null)}>Cancel</button>
+          </form>
+        </section>
+      </div>}
       {activeAction && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
           <div style={{ background: 'var(--surface)', width: '100%', maxWidth: '450px', maxHeight: '90dvh', overflowY: 'auto', padding: '24px', borderRadius: '20px', color: 'var(--text)' }}>

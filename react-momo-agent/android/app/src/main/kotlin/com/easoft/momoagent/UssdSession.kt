@@ -25,6 +25,7 @@ object UssdSession {
     var serviceAction = ""
         private set
     val isService get() = serviceAction.isNotEmpty()
+    val isFinancialService get() = serviceAction in setOf("PAY_TO_AGENT", "AIRTIME") && recordReference.isNotEmpty()
     fun observeAuthorization() { authorizationSeen = true; pause("awaiting_authorization") }
     val observing get() = status in setOf("running", "awaiting_authorization", "needs_attention", "timed_out") && (recordReference.isNotEmpty() || isService)
     fun initialize(context: Context) { receipts = context.getSharedPreferences("ussd_result", Context.MODE_PRIVATE) }
@@ -36,7 +37,7 @@ object UssdSession {
     }
     fun complete(outcome: String) {
         if (!observing) return
-        check(!isService) { "Agent service results are not cash transaction receipts" }
+        check(!isService || isFinancialService) { "Read-only service results are not payment receipts" }
         check(receipts!!.edit().putString("record", recordReference).putString("outcome", outcome).commit()) { "Could not retain carrier result" }
         finish(if (outcome == "SUCCESSFUL") "successful" else "failed")
     }
@@ -67,8 +68,8 @@ object UssdSession {
         onChanged?.invoke()
     }
 
-    fun startService(action: String, plan: AgentServicePlan, customer: String, value: String) {
-        start(plan.steps, "", customer, value)
+    fun startService(action: String, plan: AgentServicePlan, customer: String, value: String, reference: String = "") {
+        start(plan.steps, reference, customer, value)
         serviceAction = action
         if (plan.steps.isEmpty()) { referenceSubmitted = true; pause("awaiting_authorization") }
         else onChanged?.invoke()

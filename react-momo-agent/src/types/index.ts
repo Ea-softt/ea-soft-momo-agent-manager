@@ -1,4 +1,5 @@
-export type TransactionType = 'CASH_IN' | 'CASH_OUT';
+export type CashTransactionType = 'CASH_IN' | 'CASH_OUT';
+export type TransactionType = CashTransactionType | 'PAY_TO_AGENT' | 'AIRTIME';
 
 export type RestoreMode = 'OVERWRITE' | 'MERGE';
 

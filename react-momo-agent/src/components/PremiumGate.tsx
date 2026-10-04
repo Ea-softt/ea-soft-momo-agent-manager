@@ -1,21 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PremiumService, premiumConfigured, premiumRemaining, PremiumError, type PremiumAccess } from '../services/PremiumService';
+import { activateWithLogin, type ActivationCredential } from '../services/premiumActivation';
+import { db } from '../database/database';
 
 const DAY = 86_400_000;
-export function PremiumGate({ phone, onSignOut, children }: { phone: string; onSignOut: () => Promise<void>; children: ReactNode }) {
+export function PremiumGate({ phone, onSignOut, children, initialCredential, onCredentialConsumed }: {
+  phone: string; onSignOut: () => Promise<void>; children: ReactNode;
+  initialCredential?: ActivationCredential | null; onCredentialConsumed?: () => void;
+}) {
   const [access, setAccess] = useState<PremiumAccess | null>(null);
   const [checkedAt, setCheckedAt] = useState(0);
   const [remaining, setRemaining] = useState(0);
   const [stage, setStage] = useState<'loading' | 'account' | 'activation' | 'access'>('loading');
-  const [registering, setRegistering] = useState(false);
+  const [registering, setRegistering] = useState(!!initialCredential?.email);
   const [password, setPassword] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => initialCredential?.email || db.getSettings().email);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [paying, setPaying] = useState(false);
   const pendingKey = `momo_premium_payment_pending:${phone}`;
   const [paymentPending, setPaymentPending] = useState(() => localStorage.getItem(pendingKey) === 'yes');
   const mounted = useRef(true);
+  const startupCredential = useRef(initialCredential);
   const inFlight = useRef(false);
   const credentialReady = useRef(false);
   const payingRef = useRef(false);
@@ -37,9 +43,10 @@ export function PremiumGate({ phone, onSignOut, children }: { phone: string; onS
       const cached = await PremiumService.offlineAccess(phone);
       if (cached && checkoutExpiry.current === null && localStorage.getItem(pendingKey) === 'yes') checkoutExpiry.current = cached.expiresAt;
       if (cached && !inFlight.current && (stageRef.current === 'loading' || stageRef.current === 'access')) await apply(cached);
-      else if (cached) return;
+      else if (cached) return true;
       else if (mounted.current) setStage(credentialReady.current ? 'activation' : 'account');
-    } catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : 'Could not read offline access.'); }
+      return !!cached;
+    } catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : 'Could not read offline access.'); return false; }
   };
   // Network calls are restricted to explicit activation/restore and payment verification.
   const verifyPayment = async () => {
@@ -60,13 +67,28 @@ export function PremiumGate({ phone, onSignOut, children }: { phone: string; onS
   };
   useEffect(() => {
     mounted.current = true;
-    if (!premiumConfigured) return;
+    if (!premiumConfigured) { startupCredential.current = null; onCredentialConsumed?.(); return; }
     let alive = true;
     void (async () => {
       try {
         credentialReady.current = await PremiumService.restore(phone); // Private storage only.
-        if (alive) await readLocal();
+        if (!alive) return;
+        const hasOfflineAccess = await readLocal();
+        if (!alive) return;
+        const credential = startupCredential.current;
+        startupCredential.current = null;
+        if (!hasOfflineAccess && credential && !inFlight.current) {
+          inFlight.current = true; setBusy(true); setStage('loading');
+          try {
+            const value = await activateWithLogin(phone, credential, PremiumService.authenticate);
+            credentialReady.current = true;
+            if (alive) await apply(value, true);
+          } catch (cause) {
+            if (alive) { setStage('account'); setError(cause instanceof Error ? cause.message : 'Connect to the internet to activate the app.'); }
+          } finally { inFlight.current = false; if (alive) setBusy(false); }
+        }
       } catch (cause) { if (alive) setError(cause instanceof Error ? cause.message : 'Could not open offline Premium.'); }
+      finally { if (alive) { startupCredential.current = null; onCredentialConsumed?.(); } }
     })();
     const interval = window.setInterval(() => { if (!inFlight.current) void readLocal(); }, 60_000);
     const resume = () => {
@@ -95,7 +117,7 @@ export function PremiumGate({ phone, onSignOut, children }: { phone: string; onS
   const authenticate = async () => {
     setBusy(true); setError('');
     try {
-      const value = await PremiumService.authenticate(phone, password, registering ? email : undefined);
+      const value = await activateWithLogin(phone, { password, ...(registering ? { email } : {}) }, PremiumService.authenticate);
       credentialReady.current = true; await apply(value, true); setPassword('');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not activate Premium.'); }
     finally { setBusy(false); }
@@ -138,6 +160,7 @@ export function PremiumGate({ phone, onSignOut, children }: { phone: string; onS
       <section className="account-card">
         <p className="login-brand">MoMo Agent Manager · Premium</p>
         <h1 id="premium-title">{stage === 'account' || stage === 'activation' ? 'Activate the app' : stage === 'loading' ? 'Opening the app' : 'Renew Premium'}</h1>
+        {(stage === 'account' || stage === 'activation') && <p className="account-hint">Internet is needed for first activation. Daily use works offline.</p>}
         {stage === 'account' ? <>
           <p className="account-hint">Sign-in number: {phone}</p>
           <form className="account-form" onSubmit={event => { event.preventDefault(); void authenticate(); }}>

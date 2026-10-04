@@ -8,6 +8,9 @@ import { createPersistence } from '../database/persistence';
 import { normalizeCustomerNumber } from '../utils/customerNumbers';
 import { AgentProfileForm } from './AgentProfileForm';
 import { PremiumGate } from './PremiumGate';
+import { validateAgentProfile } from '../utils/agentProfile';
+import type { AgentProfile } from '../types';
+import type { ActivationCredential } from '../services/premiumActivation';
 
 export function AuthGate() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -15,13 +18,19 @@ export function AuthGate() {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [agentName, setAgentName] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [shopName, setShopName] = useState('');
+  const [email, setEmail] = useState('');
+  const [activationCredential, setActivationCredential] = useState<ActivationCredential | null>(null);
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const openRecords = async (session: AuthStatus) => {
+  const openRecords = async (session: AuthStatus, newProfile?: AgentProfile) => {
     if (!session.authenticated) throw new Error('Sign in to continue.');
     setStatus(session); setPassword(''); setConfirmation(''); setVisible(false);
     await db.initialize(createPersistence(), localStorage);
+    if (newProfile) await db.setAgentProfile(newProfile);
     const settings = db.getSettings();
     document.body.classList.toggle('dark', settings.themeMode === 'DARK' ||
       (settings.themeMode === 'SYSTEM' && window.matchMedia('(prefers-color-scheme: dark)').matches));
@@ -49,14 +58,22 @@ export function AuthGate() {
     setError(''); setBusy(true);
     try {
       let session: AuthStatus;
+      let newProfile: AgentProfile | undefined;
       if (fingerprint) session = await AuthService.signInBiometric();
       else {
         const normalized = normalizeCustomerNumber(phone);
         if (!normalized) throw new Error('Enter a valid Ghana sign-in phone number.');
         if (!status.configured && password !== confirmation) throw new Error('The passwords do not match.');
+        if (!status.configured) {
+          if (!email.trim()) throw new Error('Enter your receipt email for activation.');
+          newProfile = validateAgentProfile({ agentName, companyName, storeName: shopName.trim() || companyName,
+            agentPhone: normalized, email, agentId: '', companyAddress: '' });
+        }
         session = await (status.configured ? AuthService.signIn : AuthService.createAccount)({ phone: normalized, password });
+        // Only held in memory until activation; never saved as a second password.
+        setActivationCredential({ password, ...(newProfile ? { email: newProfile.email } : {}) });
       }
-      await openRecords(session);
+      await openRecords(session, newProfile);
     } catch (cause) {
       setPassword(''); setConfirmation('');
       setError(cause instanceof Error ? cause.message : 'Could not sign in.');
@@ -67,9 +84,11 @@ export function AuthGate() {
   const signOut = async () => {
     const session = await AuthService.signOut();
     setStatus(session); setStage('login'); setError(''); setPassword(''); setConfirmation('');
+    setActivationCredential(null);
     setPhone(session.phone);
   };
-  if (stage === 'ready') return <PremiumGate phone={status?.phone || ''} onSignOut={signOut}><App onSignOut={signOut} /></PremiumGate>;
+  if (stage === 'ready') return <PremiumGate phone={status?.phone || ''} onSignOut={signOut}
+    initialCredential={activationCredential} onCredentialConsumed={() => setActivationCredential(null)}><App onSignOut={signOut} /></PremiumGate>;
   if (stage === 'profile') {
     const settings = db.getSettings();
     return <main className="login-page"><AgentProfileForm firstUse initial={{ ...settings,
@@ -81,10 +100,16 @@ export function AuthGate() {
     <section className="account-card login-card">
       <div className="login-symbol"><ShieldCheck size={32} aria-hidden="true" /></div>
       <p className="login-brand">MoMo Agent Manager</p>
-      <h1>{creating ? 'Create your agent login' : 'Welcome back'}</h1>
-      <p className="account-hint">{creating ? 'Create a login for this device, then enter your agent and company details.' : 'Sign in to access your agent records.'}</p>
+      <h1>{creating ? 'Set up your agent account' : 'Welcome back'}</h1>
+      <p className="account-hint">{creating ? 'Enter your details once. Internet is needed for first activation; daily use works offline.' : 'Sign in to access your agent records.'}</p>
       {stage === 'loading' ? <p role="status">Opening sign-in…</p> : <>
         {status && <form className="account-form" onSubmit={event => { event.preventDefault(); void signIn(); }}>
+          {creating && <>
+            <label htmlFor="setup-agent-name">Agent full name<input id="setup-agent-name" autoComplete="name" required maxLength={250} value={agentName} disabled={busy} onChange={event => setAgentName(event.target.value)} /></label>
+            <label htmlFor="setup-company">Company name<input id="setup-company" autoComplete="organization" required maxLength={250} value={companyName} disabled={busy} onChange={event => setCompanyName(event.target.value)} /></label>
+            <label htmlFor="setup-shop">Shop / branch (optional)<input id="setup-shop" maxLength={250} value={shopName} disabled={busy} onChange={event => setShopName(event.target.value)} /></label>
+            <label htmlFor="setup-email">Receipt email<input id="setup-email" type="email" autoComplete="email" required maxLength={250} value={email} disabled={busy} onChange={event => setEmail(event.target.value)} /></label>
+          </>}
           <label htmlFor="login-phone">Sign-in phone number
             <input id="login-phone" type="tel" autoComplete="username" inputMode="tel" required
               placeholder="024 123 4567" value={phone} disabled={busy} onChange={event => setPhone(event.target.value)} />
@@ -105,7 +130,7 @@ export function AuthGate() {
             </label>
             <p className="account-hint">Use at least 8 characters. This is your app password; keep your MoMo PIN for the carrier prompt.</p>
           </>}
-          <button type="submit" className="account-primary" disabled={busy}>{busy ? 'Please wait…' : creating ? 'Create login & continue' : 'Sign in'}</button>
+          <button type="submit" className="account-primary" disabled={busy}>{busy ? 'Please wait…' : creating ? 'Set up & activate' : 'Sign in'}</button>
         </form>}
         {status?.configured && status.biometricEnabled && <button type="button" className="account-secondary biometric-button"
           disabled={busy || !status.biometricAvailable} onClick={() => void signIn(true)}>

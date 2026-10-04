@@ -23,8 +23,14 @@ an Apple signing team and iPhone or simulator in Xcode and click Run.
 
 ## Layout
 
-On first use, create a device-local login with your Ghana phone number and an app
-password (8–128 characters), then complete the agent/company information form.
+On first use, enter your Ghana phone number, app password (8–128 characters),
+agent name, company, and receipt email in one setup form. The optional shop name
+defaults to the company name. The same submitted password activates the server
+account automatically, with no second password form when activation succeeds.
+The password is held only in memory for activation; the app retains its local
+hash and private billing token. An existing offline entitlement skips network
+activation entirely. Registration conflicts recover the original server account
+using its password instead of resetting trial or paid expiry.
 This password is separate from your carrier MoMo PIN. Existing transactions and
 balances are retained. Settings lets you edit the agent name, company, shop,
 contact number, merchant ID, address, and email. Editing the contact number does
@@ -57,8 +63,11 @@ using the saved MTN SIM and leaving PIN/final authorization to the agent:
 Balance, commissions, and statement start when selected. Pay To Agent and Airtime
 collect a ten-digit number and amount before starting. Menu replies require the
 configured option to be visible; unexpected/protected prompts pause assistance.
-The carrier displays query results directly. Service completion does not imply
-payment success or create cash-in/cash-out ledger entries. Other networks retain
+The carrier displays query results directly. Balance, commission, and statement
+requests never change working capital. Pay To Agent and Airtime use recoverable
+transaction drafts and retain matched terminal carrier results. Only confirmed
+successful payments reduce MoMo float and increase physical cash by the amount;
+unknown carrier results require selecting the actual result. Other networks retain
 manual access through a verified shortcode until their sequences are supplied.
 
 ```text
@@ -168,6 +177,14 @@ and ledger rows in one SQL transaction. A unique constraint prevents duplicate
 references. Existing localStorage records migrate only after a successful SQLite
 commit. A save error leaves the pending transaction available for retrying the
 save; it does not require repeating USSD. Startup ignores drafts already saved.
+
+App references restart at `EA-YYYYMMDD-000001` each local calendar day. Reserved
+numbers persist in SQLite; deleting records does not reuse their references.
+History offers status editing and deletion. Successful-to-failed changes and
+deletion reverse the original cash/float effect; failed-to-successful changes
+apply it once. Corrections commit atomically and remain in the balance ledger.
+These actions change local records only, not carrier payments. Previously archived
+daily closings remain snapshots of the balances counted at closing time.
 
 The exact menu labels must match the actual handset; the runner accepts a
 case-insensitive substring match. A mismatch stops automatic entry and leaves

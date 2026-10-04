@@ -5,6 +5,17 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UssdResultPolicyTest {
+    @Test fun financialServicesOnlyAcceptTheirOwnCompletedResults() {
+        fun service(text: String) = UssdResultPolicy.outcome(text, "0241234567", "100.01", true, true, true)
+        assertEquals("SUCCESSFUL", service("You have successfully paid GHS 100.01 to 0241234567"))
+        assertEquals("SUCCESSFUL", service("Transaction successful"))
+        assertEquals("FAILED", service("Transaction failed"))
+        assertNull(service("Transaction successful. 0249999999. GHS 100.01"))
+        assertNull(service("Transaction successful. 0241234567. GHS 100.02"))
+        assertNull(service("Cash In made for GHS 100.01 to CUSTOMER. Financial Transaction Id: 90671672776."))
+        assertNull(service("Current Balance: GHS 100.01"))
+        assertNull(service("Request submitted successfully"))
+    }
     private fun result(text: String, submitted: Boolean = true) = UssdResultPolicy.outcome(text, "0241234567", "100.01", submitted)
     @Test fun successRequiresCompletedTransactionAndMatchingCustomerAndAmount() {
         assertEquals("SUCCESSFUL", result("Transaction completed successfully. Customer: 0241234567. Amount: GHS 100.01"))

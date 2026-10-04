@@ -60,13 +60,17 @@ class UssdPlugin : Plugin() {
                 val action = call.getString("action") ?: ""
                 val phone = call.getString("phone") ?: ""
                 val amount = call.getString("amount") ?: ""
+                val recordReference = call.getString("recordReference") ?: ""
+                if (action in setOf("PAY_TO_AGENT", "AIRTIME")) {
+                    require(Regex("^EA-[0-9]{8}-[0-9]{6}$").matches(recordReference)) { "A local transaction reference is required" }
+                } else require(recordReference.isEmpty()) { "Read-only services cannot record payments" }
                 val plan = AgentServicePlan.build(action, phone, amount)
                 require(plan.steps.isEmpty() || UssdAccessibilityService.connected) { "Enable MoMo Agent Manager USSD assistance in Android Accessibility settings first" }
                 simSelection.select("MTN", false, { handle, _ ->
                     try {
                         AgentAuthSession.requireUnlocked()
                         require(plan.steps.isEmpty() || UssdAccessibilityService.connected) { "USSD assistance was disabled. Enable it before starting." }
-                        UssdSession.startService(action, plan, phone, amount)
+                        UssdSession.startService(action, plan, phone, amount, recordReference)
                         try {
                             activity.startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", plan.code, null))
                                 .putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle))

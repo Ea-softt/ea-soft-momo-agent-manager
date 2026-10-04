@@ -14,7 +14,7 @@ const key = 'easoft_pending_transaction_v1';
 export function readPending(storage: Pick<Storage, 'getItem'>): PendingTransaction | null {
   try {
     const pending = JSON.parse(storage.getItem(key) || 'null');
-    if (!pending || !['CASH_IN', 'CASH_OUT'].includes(pending.type) || typeof pending.phone !== 'string' ||
+    if (!pending || !['CASH_IN', 'CASH_OUT', 'PAY_TO_AGENT', 'AIRTIME'].includes(pending.type) || typeof pending.phone !== 'string' ||
       typeof pending.provider !== 'string' || !Number.isSafeInteger(pending.amountPesewas) || pending.amountPesewas <= 0 ||
       !/^EA-[0-9]{8}-[0-9]{6}$/.test(pending.reference) ||
       (pending.ussdReference !== undefined && (!/^[0-9]{4}$/.test(pending.ussdReference) || pending.ussdReference !== pending.phone.replace(/[\s()+-]/g, '').slice(-4)))) return null;

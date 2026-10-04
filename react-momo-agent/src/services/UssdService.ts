@@ -8,7 +8,7 @@ export type AgentServiceAction = 'PAY_TO_AGENT' | 'AIRTIME' | 'BALANCE' | 'CASH_
 export interface UssdSnapshot { status: UssdStatus; accessibilityEnabled: boolean; recordReference?: string; outcome?: string; serviceAction?: string }
 export interface SimPreference { configured: boolean; label: string }
 interface AgentUssdPlugin {
-  startAgentService(options: { action: AgentServiceAction; network: string; phone?: string; amount?: string }): Promise<UssdSnapshot>;
+  startAgentService(options: { action: AgentServiceAction; network: string; phone?: string; amount?: string; recordReference?: string }): Promise<UssdSnapshot>;
   openAgentMenu(options: { code: string; network: string }): Promise<void>;
   start(options: { code: string; network: string; phone: string; amount: string; reference: string; recordReference: string; steps: UssdStep[] }): Promise<{ status: UssdStatus }>;
   getSimPreference(options: { network: string }): Promise<SimPreference>;
@@ -80,9 +80,9 @@ export class UssdService {
     if (!this.isAndroid()) return Promise.reject(new Error('Open agent services in the installed Android app.'));
     return native.openAgentMenu({ network, code });
   }
-  static startAgentService(action: AgentServiceAction, network: UssdNetwork, phone?: string, amount?: string) {
+  static startAgentService(action: AgentServiceAction, network: UssdNetwork, phone?: string, amount?: string, recordReference?: string) {
     if (!this.isAndroid()) return Promise.reject(new Error('Open agent services in the installed Android app.'));
-    return native.startAgentService({ action, network, phone, amount });
+    return native.startAgentService({ action, network, phone, amount, recordReference });
   }
   static getSimPreference(network: string) { return native.getSimPreference({ network }); }
   static chooseSim(network: string) { return native.chooseSim({ network }); }

@@ -1,0 +1,15 @@
+export interface ActivationCredential { password: string; email?: string }
+
+/** Reinstall must recover the existing account, never replace its trial dates. */
+export async function activateWithLogin<T>(
+  phone: string, credential: ActivationCredential,
+  authenticate: (phone: string, password: string, email?: string) => Promise<T>
+): Promise<T> {
+  try { return await authenticate(phone, credential.password, credential.email); }
+  catch (error) {
+    if (credential.email && error instanceof Error && 'status' in error && error.status === 409) {
+      return authenticate(phone, credential.password);
+    }
+    throw error;
+  }
+}

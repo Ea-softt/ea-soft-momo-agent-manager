@@ -124,12 +124,56 @@ export class MomoDatabaseManager {
   }
 
   public createReference(): string {
-    let sequence = this.state.transactions.length + 1;
-    for (let attempts = 0; attempts < 1_000_000; attempts++) {
-      const reference = generateReference(sequence++);
-      if (!this.state.transactions.some(tx => tx.reference === reference)) return reference;
+    const prefix = generateReference(1).slice(0, 12);
+    let sequence = Number(this.state.settings[`reference_sequence_${prefix}`] || 0);
+    for (const row of [...this.state.transactions, ...this.state.ledger]) {
+      if (row.reference.startsWith(prefix) && /^EA-[0-9]{8}-[0-9]{6}$/.test(row.reference)) sequence = Math.max(sequence, Number(row.reference.slice(-6)));
     }
-    throw new Error('No unique reference is available today.');
+    if (sequence >= 999999) throw new Error('No unique reference is available today.');
+    return generateReference(sequence + 1);
+  }
+
+  public reserveReference(): Promise<string> {
+    return this.perform(() => { const reference = this.createReference(); this.rememberReference(reference); return reference; });
+  }
+
+  private rememberReference(reference: string) {
+    if (!/^EA-[0-9]{8}-[0-9]{6}$/.test(reference)) return;
+    const key = `reference_sequence_${reference.slice(0, 12)}`;
+    this.state.settings[key] = String(Math.max(Number(this.state.settings[key] || 0), Number(reference.slice(-6))));
+  }
+
+  private transactionCashEffect(tx: { transactionType: TransactionType; status: TransactionStatus; amountPesewas: number }): number {
+    if (tx.status !== 'SUCCESSFUL') return 0;
+    return tx.transactionType === 'CASH_OUT' ? -tx.amountPesewas : tx.amountPesewas;
+  }
+
+  public updateTransactionStatusAtomic(reference: string, status: TransactionStatus) {
+    return this.changeTransaction(reference, status);
+  }
+
+  public deleteTransactionAtomic(reference: string) { return this.changeTransaction(reference); }
+
+  private changeTransaction(reference: string, status?: TransactionStatus): Promise<{ success: boolean; error?: string }> {
+    return this.perform(() => {
+      const tx = this.state.transactions.find(row => row.reference === reference);
+      if (!tx) return { success: false, error: 'Transaction no longer exists.' };
+      if (status !== undefined && !['SUCCESSFUL', 'FAILED', 'CANCELLED', 'REVERSED'].includes(status)) return { success: false, error: 'Invalid transaction status.' };
+      const delta = (status === undefined ? 0 : this.transactionCashEffect({ ...tx, status })) - this.transactionCashEffect(tx);
+      const before = this.getBalance();
+      const cash = before.cashPesewas + delta, float = before.floatPesewas - delta;
+      if (![delta, cash, float].every(Number.isSafeInteger)) return { success: false, error: 'Balance would exceed safe integer pesewas.' };
+      this.rememberReference(reference);
+      this.state.settings.physical_cash_pesewas = String(cash);
+      this.state.settings.momo_float_pesewas = String(float);
+      const now = new Date().toISOString();
+      this.state.ledger.push({ id: Math.max(0, ...this.state.ledger.map(row => row.id)) + 1, entryType: 'ADJUSTMENT', reference,
+        cashBeforePesewas: before.cashPesewas, cashAfterPesewas: cash, floatBeforePesewas: before.floatPesewas, floatAfterPesewas: float,
+        description: status === undefined ? `Deleted ${tx.transactionType} (${tx.status})` : `Changed ${tx.transactionType}: ${tx.status} → ${status}`, timestamp: now });
+      if (status === undefined) this.state.transactions = this.state.transactions.filter(row => row.reference !== reference);
+      else { tx.status = status; tx.updatedAt = now; }
+      return { success: true };
+    }).catch(error => ({ success: false, error: error instanceof Error ? error.message : 'Database save failed.' }));
   }
 
   public getBalance(): Balance {
@@ -226,6 +270,7 @@ export class MomoDatabaseManager {
   }): { success: boolean; transaction?: MomoTransaction; error?: string } {
     const { type, customerPhone: enteredPhone, amountPesewas, provider, status, notes, explicitReference, ussdReference } = params;
     const customerPhone = normalizeCustomerNumber(enteredPhone);
+    if (!['CASH_IN', 'CASH_OUT', 'PAY_TO_AGENT', 'AIRTIME'].includes(type) || !['SUCCESSFUL', 'FAILED', 'CANCELLED', 'REVERSED'].includes(status)) return { success: false, error: 'Invalid transaction type or status.' };
     if (!customerPhone) return { success: false, error: 'Customer phone must have exactly 10 digits, starting with 0.' };
     if (ussdReference !== undefined && (!/^[0-9]{4}$/.test(ussdReference) || ussdReference !== customerPhone.replace(/[\s()+-]/g, '').slice(-4))) return { success: false, error: 'Invalid USSD reference.' };
 
@@ -233,7 +278,7 @@ export class MomoDatabaseManager {
       return { success: false, error: 'Amount must be greater than 0 pesewas' };
     }
 
-    const ref = explicitReference || generateReference(this.state.transactions.length + 1);
+    const ref = explicitReference || this.createReference();
 
     // Duplicate reference check
     if (this.state.transactions.some(t => t.reference === ref)) {
@@ -248,7 +293,7 @@ export class MomoDatabaseManager {
     let newFloat = currentFloat;
 
     if (status === 'SUCCESSFUL') {
-      if (type === 'CASH_IN') {
+      if (type === 'CASH_IN' || type === 'PAY_TO_AGENT' || type === 'AIRTIME') {
         newCash = currentCash + amountPesewas;
         newFloat = currentFloat - amountPesewas;
       } else if (type === 'CASH_OUT') {
@@ -271,7 +316,7 @@ export class MomoDatabaseManager {
         cashAfterPesewas: newCash,
         floatBeforePesewas: currentFloat,
         floatAfterPesewas: newFloat,
-        description: `${type === 'CASH_IN' ? 'Cash In to' : 'Cash Out from'} ${customerPhone} (${provider})`,
+        description: `${type.replace(/_/g, ' ')}: ${customerPhone} (${provider})`,
         timestamp: nowIso
       });
     }
@@ -293,6 +338,7 @@ export class MomoDatabaseManager {
     };
 
     this.state.transactions.push(newTx);
+    this.rememberReference(ref);
 
     return { success: true, transaction: newTx };
   }
@@ -376,7 +422,8 @@ export class MomoDatabaseManager {
       transactions: this.state.transactions,
       adjustments: this.state.adjustments,
       dailyClosings: this.state.closings,
-      ledger: this.state.ledger
+      ledger: this.state.ledger,
+      referenceSequences: Object.fromEntries(Object.entries(this.state.settings).filter(([key]) => key.startsWith('reference_sequence_')))
     };
     return JSON.stringify(payload, null, 2);
   }
@@ -389,6 +436,11 @@ export class MomoDatabaseManager {
     try {
       if (!backupData || !backupData.transactions) {
         return { success: false, error: 'Invalid backup structure' };
+      }
+      for (const [key, value] of Object.entries(backupData.referenceSequences || {})) {
+        if (/^reference_sequence_EA-[0-9]{8}-$/.test(key) && Number.isInteger(Number(value)) && Number(value) >= 0 && Number(value) <= 999999) {
+          this.state.settings[key] = String(Math.max(Number(this.state.settings[key] || 0), Number(value)));
+        }
       }
 
       if (mode === 'OVERWRITE') {

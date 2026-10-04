@@ -10,7 +10,12 @@ import org.json.JSONObject
 
 /** Separate from financial backups/reset: a restored cashbook cannot renew Premium. */
 class PremiumDatabase(private val appContext: Context) : SQLiteOpenHelper(appContext, "agent_premium.sqlite", null, 2) {
-    override fun onConfigure(db: SQLiteDatabase) { db.execSQL("PRAGMA secure_delete=ON") }
+    override fun onConfigure(db: SQLiteDatabase) {
+        // This PRAGMA returns its new value, so Android requires a query cursor.
+        db.rawQuery("PRAGMA secure_delete=ON", null).use { cursor ->
+            check(cursor.moveToFirst() && cursor.getInt(0) == 1) { "Could not configure Premium storage" }
+        }
+    }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE premium_access (phone TEXT PRIMARY KEY, payload TEXT NOT NULL, trusted_now INTEGER NOT NULL, wall_checked INTEGER NOT NULL, elapsed_checked INTEGER NOT NULL, boot INTEGER NOT NULL)")
     }

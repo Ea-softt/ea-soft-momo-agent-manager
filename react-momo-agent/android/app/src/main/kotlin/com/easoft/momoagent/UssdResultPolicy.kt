@@ -4,8 +4,9 @@ import java.math.BigDecimal
 
 /** Only explicit terminal carrier results; requests, menus and timeouts are not payments. */
 object UssdResultPolicy {
-    fun outcome(text: String, phone: String, amount: String, referenceSubmitted: Boolean, authorizationSeen: Boolean = false): String? {
+    fun outcome(text: String, phone: String, amount: String, referenceSubmitted: Boolean, authorizationSeen: Boolean = false, financialService: Boolean = false): String? {
         val message = text.replace(Regex("\\s+"), " ")
+        if (financialService && Regex("\\bcash[ -]?(?:in|out) made for\\b", RegexOption.IGNORE_CASE).containsMatchIn(message)) return null
         if (message.contains('?') || Regex("\\b(enter|input|confirm|confirmation|authorize|approve|pending|processing|request submitted|request received|not yet|will be|would be)\\b", RegexOption.IGNORE_CASE).containsMatchIn(message)) return null
         val failed = Regex("\\b((?:transaction|withdrawal|deposit|cash[ -]?(?:in|out)) (?:has |has been |was |is )?(?:failed|unsuccessful|declined|rejected|cancelled|canceled|not successful)|insufficient (?:funds|balance)|(?:invalid|incorrect|wrong) (?:merchant |momo |agent )?pin)\\b", RegexOption.IGNORE_CASE).containsMatchIn(message)
         val mtnReceipt = Regex("\\bcash[ -]?(?:in|out) made for\\s+GHS\\s+[0-9]", RegexOption.IGNORE_CASE).containsMatchIn(message) &&

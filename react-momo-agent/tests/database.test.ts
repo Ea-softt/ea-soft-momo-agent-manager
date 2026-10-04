@@ -14,6 +14,72 @@ function memoryStore(): StatePersistence & { state: DatabaseState | null; fail: 
 }
 const transaction = { type: 'CASH_IN' as const, customerPhone: '0241234567', amountPesewas: 10001, provider: 'MTN', status: 'SUCCESSFUL' as const, explicitReference: 'EA-20261001-000001' };
 
+test('daily references restart at one, survive reopen and deletion, and reserve concurrent numbers uniquely', async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 4, 12).getTime() });
+  const store = memoryStore(); const manager = new MomoDatabaseManager(); await manager.initialize(store);
+  assert.deepEqual(await Promise.all([manager.reserveReference(), manager.reserveReference()]), ['EA-20261004-000001', 'EA-20261004-000002']);
+  await manager.recordTransactionAtomic({ ...transaction, explicitReference: 'EA-20261004-000016' });
+  await manager.deleteTransactionAtomic('EA-20261004-000016');
+  const reopened = new MomoDatabaseManager(); await reopened.initialize(store);
+  assert.equal(await reopened.reserveReference(), 'EA-20261004-000017');
+  context.mock.timers.setTime(new Date(2026, 9, 5, 12).getTime());
+  assert.equal(await reopened.reserveReference(), 'EA-20261005-000001');
+  assert.equal((await reopened.recordTransactionAtomic({ ...transaction, explicitReference: undefined })).transaction?.reference, 'EA-20261005-000002');
+  const restored = new MomoDatabaseManager(); await restored.initialize(memoryStore());
+  await restored.restoreBackupAtomic(JSON.parse(reopened.exportFullBackupJson()), 'OVERWRITE');
+  context.mock.timers.setTime(new Date(2026, 9, 4, 12).getTime());
+  assert.equal(restored.createReference(), 'EA-20261004-000018');
+});
+
+test('daily numbering migrates from existing references rather than all-time transaction count', async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 5, 12).getTime() });
+  const store = memoryStore(); const manager = new MomoDatabaseManager(); await manager.initialize(store);
+  await manager.recordTransactionAtomic(transaction);
+  assert.equal(manager.createReference(), 'EA-20261005-000001');
+  await manager.recordTransactionAtomic({ ...transaction, explicitReference: 'EA-20261005-000005' });
+  delete store.state!.settings['reference_sequence_EA-20261005-'];
+  const reopened = new MomoDatabaseManager(); await reopened.initialize(store);
+  assert.equal(reopened.createReference(), 'EA-20261005-000006');
+});
+
+test('all payment types apply and reverse their cash and float effects exactly once when editing or deleting', async () => {
+  for (const type of ['CASH_IN', 'CASH_OUT', 'PAY_TO_AGENT', 'AIRTIME'] as const) {
+    const manager = new MomoDatabaseManager(); const store = memoryStore(); await manager.initialize(store);
+    const before = manager.getBalance();
+    const tx = (await manager.recordTransactionAtomic({ ...transaction, type, status: 'FAILED' })).transaction!;
+    assert.deepEqual(manager.getBalance(), before);
+    assert.equal((await manager.updateTransactionStatusAtomic(tx.reference, 'SUCCESSFUL')).success, true);
+    const delta = type === 'CASH_OUT' ? -transaction.amountPesewas : transaction.amountPesewas;
+    const after = { cashPesewas: before.cashPesewas + delta, floatPesewas: before.floatPesewas - delta };
+    assert.deepEqual(manager.getBalance(), after);
+    await manager.updateTransactionStatusAtomic(tx.reference, 'SUCCESSFUL');
+    assert.deepEqual(manager.getBalance(), after);
+    await manager.updateTransactionStatusAtomic(tx.reference, 'FAILED');
+    assert.deepEqual(manager.getBalance(), before);
+    await manager.updateTransactionStatusAtomic(tx.reference, 'SUCCESSFUL');
+    const reopened = new MomoDatabaseManager(); await reopened.initialize(store);
+    assert.equal((await reopened.deleteTransactionAtomic(tx.reference)).success, true);
+    assert.deepEqual(reopened.getBalance(), before);
+    assert.equal(reopened.getAllTransactions().length, 0);
+    assert.equal((await reopened.deleteTransactionAtomic(tx.reference)).success, false);
+    assert.deepEqual(reopened.getBalance(), before);
+    assert.match(reopened.getLedger()[0].description, /Deleted/);
+  }
+});
+
+test('failed database saves roll back history edits and deletions together with their balances', async () => {
+  const store = memoryStore(); const manager = new MomoDatabaseManager(); await manager.initialize(store);
+  await manager.recordTransactionAtomic(transaction);
+  const balance = manager.getBalance(); const ledger = manager.getLedger(); store.fail = true;
+  assert.equal((await manager.updateTransactionStatusAtomic(transaction.explicitReference, 'FAILED')).success, false);
+  assert.equal((await manager.deleteTransactionAtomic(transaction.explicitReference)).success, false);
+  assert.equal(manager.getAllTransactions()[0].status, 'SUCCESSFUL');
+  assert.deepEqual(manager.getBalance(), balance); assert.deepEqual(manager.getLedger(), ledger);
+  store.fail = false;
+  await Promise.all([manager.updateTransactionStatusAtomic(transaction.explicitReference, 'FAILED'), manager.updateTransactionStatusAtomic(transaction.explicitReference, 'FAILED')]);
+  assert.deepEqual(manager.getBalance(), { cashPesewas: balance.cashPesewas - 10001, floatPesewas: balance.floatPesewas + 10001 });
+});
+
 test('invalid customer numbers cannot save a transaction or change balances', async () => {
   const manager = new MomoDatabaseManager(); await manager.initialize(memoryStore());
   const balance = manager.getBalance();

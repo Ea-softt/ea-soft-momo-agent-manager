@@ -26,8 +26,9 @@ function codeFor(network: UssdNetwork) {
   return profiles.CASH_IN.code || profiles.CASH_OUT.code || '';
 }
 
-export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN' }: {
+export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', onStartFinancial }: {
   transactionPending: boolean; defaultNetwork?: string;
+  onStartFinancial: (action: 'PAY_TO_AGENT' | 'AIRTIME', network: UssdNetwork, phone: string, amount: string) => Promise<void>;
 }) {
   const initialNetwork = USSD_NETWORKS.includes(defaultNetwork as UssdNetwork) ? defaultNetwork as UssdNetwork : 'MTN';
   const [open, setOpen] = useState(false);
@@ -139,6 +140,11 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN' }
               if (action !== 'AIRTIME' && !status.accessibilityEnabled) {
                 await UssdService.openSettings();
                 throw new Error('Enable USSD assistance once in Android settings, then return and start the service.');
+              }
+              if (action === 'PAY_TO_AGENT' || action === 'AIRTIME') {
+                await onStartFinancial(action, network, phone, amount);
+                setSelected(null); setOpen(false);
+                return;
               }
               const started = await UssdService.startAgentService(action, network, needsDetails ? phone : undefined, needsDetails ? amount : undefined);
               setServiceStatus(started.status);
