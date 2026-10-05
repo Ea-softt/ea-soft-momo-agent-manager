@@ -24,16 +24,23 @@ an Apple signing team and iPhone or simulator in Xcode and click Run.
 ## Layout
 
 On first use, enter your Ghana phone number, app password (8–128 characters),
-agent name, company, and receipt email in one setup form. The optional shop name
-defaults to the company name. The same submitted password activates the server
+and company name in one setup form. The same submitted password activates the server
 account automatically, with no second password form when activation succeeds.
 The password is held only in memory for activation; the app retains its local
 hash and private billing token. An existing offline entitlement skips network
 activation entirely. Registration conflicts recover the original server account
 using its password instead of resetting trial or paid expiry.
+Android sends a hashed OS Android ID during activation, without requesting a MAC
+address. The billing server records the device's earliest trial expiry. Clearing
+app storage, reinstalling, or changing sign-in number does not renew an enrolled
+device's trial. Existing installs connect once to enroll their original account;
+subsequent access checks remain offline. This requires the updated billing server.
+Factory resets, changed APK signing keys, other Android users and modified clients
+are outside this app-level device matching guarantee.
 This password is separate from your carrier MoMo PIN. Existing transactions and
-balances are retained. Settings lets you edit the agent name, company, shop,
-contact number, merchant ID, address, and email. Editing the contact number does
+balances are retained. Settings lets you edit the company, contact number, and
+optional company address. Payment email is collected only when needed for checkout,
+not during profile setup or activation. Editing the contact number does
 not change the sign-in phone number.
 
 On Android, enroll a fingerprint in the phone's security settings, then use
@@ -42,6 +49,16 @@ enrolled strong biometric and unlocks a per-use Android Keystore key. Password
 sign-in remains available if biometrics are cancelled or unavailable. Sign out
 from Settings after finishing any pending transaction. A fresh app process
 requires sign-in before loading native records or starting USSD.
+
+Both login screens offer **Forgot password? Pay to regain access**. On the original
+linked Android phone, pay GH₵5.50 through Paystack, verify payment, and enter a new
+app password. The same payment adds 30 days once; trials and stored financial
+records are preserved. A pending checkout can be reopened after closing the dialog
+or restarting the app. Recovery proofs expire after 24 hours. The native plugin
+verifies completion directly with the configured HTTPS billing server before
+changing the local password and saving offline access. Re-enable fingerprint after
+recovery. A different, unenrolled phone cannot recover an account through payment
+alone. This feature requires the updated server files in `paid-recovery-update.zip`.
 
 Android password hashes and biometric credentials are kept in private native
 settings, outside record backups; automatic OS app backup is disabled. Agent
@@ -53,7 +70,7 @@ using the saved MTN SIM and leaving PIN/final authorization to the agent:
 
 | Service | USSD route |
 | --- | --- |
-| Pay To Agent | `*171#` → 1 → number → repeat number → amount → manual PIN |
+| Pay To Agent | `*171#` → 2 → 1 → 1 → number → repeat number → amount → last four phone digits as reference → manual PIN |
 | Airtime | `*171*22*amount*number#` → manual PIN |
 | Balance | `*171#` → 7 → 1 → manual PIN |
 | Cash In Commission | `*171#` → 7 → 2 → 3 → manual PIN |

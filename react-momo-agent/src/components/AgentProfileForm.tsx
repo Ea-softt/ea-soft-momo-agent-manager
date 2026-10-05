@@ -13,13 +13,9 @@ export function AgentProfileForm({ initial, onSave, firstUse = false }: {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const fields: { key: keyof AgentProfile; label: string; type?: string; required?: boolean; autoComplete?: string }[] = [
-    { key: 'agentName', label: 'Agent full name', required: true, autoComplete: 'name' },
     { key: 'companyName', label: 'Company name', required: true, autoComplete: 'organization' },
-    { key: 'storeName', label: 'Shop / branch name', required: true },
     { key: 'agentPhone', label: 'Agent contact number', type: 'tel', required: true, autoComplete: 'tel' },
-    { key: 'agentId', label: 'Agent / merchant ID (optional)' },
-    { key: 'companyAddress', label: 'Company / shop address (optional)', autoComplete: 'street-address' },
-    { key: 'email', label: 'Email address (optional)', type: 'email', autoComplete: 'email' }
+    { key: 'companyAddress', label: 'Company address (optional)', autoComplete: 'street-address' }
   ];
   return <section className="account-card">
     <h2>Agent & company information</h2>

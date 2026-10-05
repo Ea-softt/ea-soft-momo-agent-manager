@@ -275,7 +275,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       const readiness = await UssdService.getStatus();
       if (readiness.recordReference && db.getAllTransactions().some(tx => tx.reference === readiness.recordReference)) await UssdService.acknowledgeResult(readiness.recordReference);
       const reference = await db.reserveReference();
-      const pending: PendingTransaction = { type: action, phone, amountPesewas: ghcInputToPesewas(amount), provider: network, reference, ussdStarted: true };
+      const pending: PendingTransaction = { type: action, phone, amountPesewas: ghcInputToPesewas(amount), provider: network, reference,
+        ...(action === 'PAY_TO_AGENT' ? { ussdReference: phone.slice(-4) } : {}), ussdStarted: true };
       savePending(localStorage, pending);
       try {
         const snapshot = await UssdService.startAgentService(action, network, phone, amount, reference);

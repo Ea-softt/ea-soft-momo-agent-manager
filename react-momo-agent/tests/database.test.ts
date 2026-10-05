@@ -100,6 +100,13 @@ test('existing international-format drafts save as ten-digit local numbers witho
 });
 
 const agentProfile = { agentName: 'Agent Test', companyName: 'Test Company', storeName: 'Main Branch', agentPhone: '+233241234567', agentId: 'MTN-001', companyAddress: 'Accra', email: 'agent@example.com' };
+test('company and phone alone complete setup without removed personal or merchant fields', async () => {
+  const manager = new MomoDatabaseManager(); await manager.initialize(memoryStore());
+  await manager.setAgentProfile({ agentName: '', companyName: 'Test Company', storeName: '', agentPhone: '0241234567', agentId: '', companyAddress: '', email: '' });
+  assert.equal(manager.getSettings().isAgentProfileCompleted, true);
+  assert.equal(manager.getSettings().companyName, 'Test Company');
+  assert.equal(manager.getSettings().email, '');
+});
 test('agent and company details save atomically, survive reload and backup, and preserve transactions and balances', async () => {
   const storage = memoryStore(); const manager = new MomoDatabaseManager();
   await manager.initialize(storage); await manager.recordTransactionAtomic(transaction);

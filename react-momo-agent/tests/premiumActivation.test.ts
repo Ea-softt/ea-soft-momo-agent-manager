@@ -2,6 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { activateWithLogin } from '../src/services/premiumActivation.ts';
 
+test('new phone-only setup registers without an email and recovers an existing account on reinstall', async () => {
+  const calls: unknown[][] = [];
+  const credential = { password: 'example-password', register: true };
+  const existing = { expiresAt: 12345 };
+  const value = await activateWithLogin('0241234567', credential, async (...args) => {
+    calls.push(args);
+    if (args[3]) throw Object.assign(new Error('Account already exists'), { status: 409 });
+    return existing;
+  });
+  assert.equal(value, existing);
+  assert.deepEqual(calls, [['0241234567', 'example-password', undefined, true], ['0241234567', 'example-password']]);
+});
+
 test('first activation uses the submitted agent password and receipt email once', async () => {
   const calls: unknown[][] = [];
   const value = await activateWithLogin('0241234567', { password: 'example-password', email: 'agent@example.com' }, async (...args) => {

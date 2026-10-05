@@ -45,11 +45,12 @@ export function createBillingServer(config) {
       const now = Date.now(), ip = req.socket.remoteAddress || 'unknown';
       // Limit all requests and expensive password work; never log bodies, tokens or passwords.
       if (limits.size > 10_000) for (const [key, value] of limits) if (value.until <= now) limits.delete(key);
-      const key = `${ip}:${path.startsWith('/auth/') ? 'auth' : 'api'}`;
+      const authWork = path.startsWith('/auth/') || path === '/recovery/start' || path === '/recovery/complete';
+      const key = `${ip}:${authWork ? 'auth' : 'api'}`;
       const limit = limits.get(key);
       const bucket = limit && limit.until > now ? limit : { count: 0, until: now + 60_000 };
       limits.set(key, bucket);
-      if (++bucket.count > (path.startsWith('/auth/') ? 10 : 150)) throw new BillingError('Too many requests. Try again in a minute.', 429);
+      if (++bucket.count > (authWork ? 10 : 150)) throw new BillingError('Too many requests. Try again in a minute.', 429);
       let raw = Buffer.alloc(0);
       for await (const chunk of req) {
         raw = Buffer.concat([raw, chunk]);
@@ -74,6 +75,29 @@ export function createBillingServer(config) {
       if (path === '/health' && req.method === 'GET') {
         send(200, { service: 'mom-manager', status: 'ok' }); return;
       }
+      if (path.startsWith('/recovery/') && req.method === 'POST') {
+        if (path === '/recovery/start') {
+          // Older installations can enroll with their private saved session even
+          // when the local password is forgotten. Never expose that session to the locked UI.
+          const savedToken = (req.headers.authorization || '').replace(/^Bearer /, '');
+          if (savedToken) {
+            let accountId;
+            try { accountId = store.authenticate(savedToken); } catch (error) { if (error.status !== 401) throw error; }
+            if (accountId) {
+              if (store.account(accountId).phone !== body.phone) throw new BillingError('Recovery must use your saved account number.', 403);
+              store.bindDevice(accountId, body.deviceId);
+            }
+          }
+          send(200, await store.startRecovery(body, new URL('payment/return', publicUrl).href));
+        }
+        else if (path === '/recovery/verify') send(200, await store.verifyRecovery(body));
+        else if (path === '/recovery/complete') {
+          if (passwordWork >= 4) throw new BillingError('Recovery is busy. Try again shortly.', 503);
+          passwordWork++;
+          try { send(200, await store.completeRecovery(body)); } finally { passwordWork--; }
+        } else throw new BillingError('Not found.', 404);
+        return;
+      }
       if ((path === '/auth/register' || path === '/auth/login') && req.method === 'POST') {
         if (passwordWork >= 4) throw new BillingError('Sign-in is busy. Try again shortly.', 503);
         passwordWork++;
@@ -83,7 +107,8 @@ export function createBillingServer(config) {
       }
       const id = store.authenticate((req.headers.authorization || '').replace(/^Bearer /, ''));
       if (path === '/access' && req.method === 'GET') send(200, store.access(id));
-      else if (path === '/payments/initialize' && req.method === 'POST') send(200, await store.checkout(id, new URL('payment/return', publicUrl).href));
+      else if (path === '/device/bind' && req.method === 'POST') send(200, store.bindDevice(id, body.deviceId));
+      else if (path === '/payments/initialize' && req.method === 'POST') send(200, await store.checkout(id, new URL('payment/return', publicUrl).href, body.email));
       else if (path === '/payments/verify' && req.method === 'POST') send(200, body.reference ? await store.verify(body.reference, id) : await store.verifyPending(id));
       else throw new BillingError('Not found.', 404);
     } catch (error) {

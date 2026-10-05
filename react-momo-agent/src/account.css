@@ -90,3 +90,5 @@
 }
 .premium-lock > .account-card { max-width: 460px; max-height: 95dvh; overflow-y: auto; }
 .premium-lock .account-primary { width: 100%; }
+.paid-recovery-overlay { position: fixed; inset: 0; z-index: 11000; padding: 16px; background: var(--surface-soft); display: flex; align-items: center; justify-content: center; overflow-y: auto; }
+.paid-recovery-overlay .account-primary { width: 100%; }

@@ -11,6 +11,8 @@ import { PremiumGate } from './PremiumGate';
 import { validateAgentProfile } from '../utils/agentProfile';
 import type { AgentProfile } from '../types';
 import type { ActivationCredential } from '../services/premiumActivation';
+import { PaidRecoveryButton } from './PaidRecoveryButton';
+import { premiumConfigured } from '../services/PremiumService';
 
 export function AuthGate() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -18,10 +20,7 @@ export function AuthGate() {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
-  const [agentName, setAgentName] = useState('');
   const [companyName, setCompanyName] = useState('');
-  const [shopName, setShopName] = useState('');
-  const [email, setEmail] = useState('');
   const [activationCredential, setActivationCredential] = useState<ActivationCredential | null>(null);
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -65,13 +64,12 @@ export function AuthGate() {
         if (!normalized) throw new Error('Enter a valid Ghana sign-in phone number.');
         if (!status.configured && password !== confirmation) throw new Error('The passwords do not match.');
         if (!status.configured) {
-          if (!email.trim()) throw new Error('Enter your receipt email for activation.');
-          newProfile = validateAgentProfile({ agentName, companyName, storeName: shopName.trim() || companyName,
-            agentPhone: normalized, email, agentId: '', companyAddress: '' });
+          newProfile = validateAgentProfile({ agentName: '', companyName, storeName: '',
+            agentPhone: normalized, email: '', agentId: '', companyAddress: '' });
         }
         session = await (status.configured ? AuthService.signIn : AuthService.createAccount)({ phone: normalized, password });
         // Only held in memory until activation; never saved as a second password.
-        setActivationCredential({ password, ...(newProfile ? { email: newProfile.email } : {}) });
+        setActivationCredential({ password, ...(newProfile ? { register: true } : {}) });
       }
       await openRecords(session, newProfile);
     } catch (cause) {
@@ -105,10 +103,7 @@ export function AuthGate() {
       {stage === 'loading' ? <p role="status">Opening sign-in…</p> : <>
         {status && <form className="account-form" onSubmit={event => { event.preventDefault(); void signIn(); }}>
           {creating && <>
-            <label htmlFor="setup-agent-name">Agent full name<input id="setup-agent-name" autoComplete="name" required maxLength={250} value={agentName} disabled={busy} onChange={event => setAgentName(event.target.value)} /></label>
             <label htmlFor="setup-company">Company name<input id="setup-company" autoComplete="organization" required maxLength={250} value={companyName} disabled={busy} onChange={event => setCompanyName(event.target.value)} /></label>
-            <label htmlFor="setup-shop">Shop / branch (optional)<input id="setup-shop" maxLength={250} value={shopName} disabled={busy} onChange={event => setShopName(event.target.value)} /></label>
-            <label htmlFor="setup-email">Receipt email<input id="setup-email" type="email" autoComplete="email" required maxLength={250} value={email} disabled={busy} onChange={event => setEmail(event.target.value)} /></label>
           </>}
           <label htmlFor="login-phone">Sign-in phone number
             <input id="login-phone" type="tel" autoComplete="username" inputMode="tel" required
@@ -132,6 +127,8 @@ export function AuthGate() {
           </>}
           <button type="submit" className="account-primary" disabled={busy}>{busy ? 'Please wait…' : creating ? 'Set up & activate' : 'Sign in'}</button>
         </form>}
+        {premiumConfigured && <PaidRecoveryButton phone={status?.configured ? status.phone : ''} disabled={busy}
+          onRecovered={async session => { setActivationCredential(null); await openRecords(session); }} />}
         {status?.configured && status.biometricEnabled && <button type="button" className="account-secondary biometric-button"
           disabled={busy || !status.biometricAvailable} onClick={() => void signIn(true)}>
           <Fingerprint size={24} aria-hidden="true" /> Sign in with fingerprint

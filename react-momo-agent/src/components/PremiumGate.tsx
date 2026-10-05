@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PremiumService, premiumConfigured, premiumRemaining, PremiumError, type PremiumAccess } from '../services/PremiumService';
 import { activateWithLogin, type ActivationCredential } from '../services/premiumActivation';
 import { db } from '../database/database';
+import { PaidRecoveryButton } from './PaidRecoveryButton';
 
 const DAY = 86_400_000;
 export function PremiumGate({ phone, onSignOut, children, initialCredential, onCredentialConsumed }: {
@@ -12,9 +13,10 @@ export function PremiumGate({ phone, onSignOut, children, initialCredential, onC
   const [checkedAt, setCheckedAt] = useState(0);
   const [remaining, setRemaining] = useState(0);
   const [stage, setStage] = useState<'loading' | 'account' | 'activation' | 'access'>('loading');
-  const [registering, setRegistering] = useState(!!initialCredential?.email);
+  const [registering, setRegistering] = useState(!!initialCredential?.register || !!initialCredential?.email);
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState(() => initialCredential?.email || db.getSettings().email);
+  const [requestEmail, setRequestEmail] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -41,6 +43,10 @@ export function PremiumGate({ phone, onSignOut, children, initialCredential, onC
   const readLocal = async () => {
     try {
       const cached = await PremiumService.offlineAccess(phone);
+      if (cached && !PremiumService.isDeviceBound()) {
+        if (mounted.current) setStage(credentialReady.current ? 'activation' : 'account');
+        return false;
+      }
       if (cached && checkoutExpiry.current === null && localStorage.getItem(pendingKey) === 'yes') checkoutExpiry.current = cached.expiresAt;
       if (cached && !inFlight.current && (stageRef.current === 'loading' || stageRef.current === 'access')) await apply(cached);
       else if (cached) return true;
@@ -117,19 +123,21 @@ export function PremiumGate({ phone, onSignOut, children, initialCredential, onC
   const authenticate = async () => {
     setBusy(true); setError('');
     try {
-      const value = await activateWithLogin(phone, { password, ...(registering ? { email } : {}) }, PremiumService.authenticate);
+      const value = await activateWithLogin(phone, { password, register: registering }, PremiumService.authenticate);
       credentialReady.current = true; await apply(value, true); setPassword('');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not activate Premium.'); }
     finally { setBusy(false); }
   };
-  const pay = async () => {
+  const pay = async (receiptEmail?: string) => {
     if (!credentialReady.current) { setStage('account'); return; }
     setBusy(true); setError('');
     try {
       checkoutExpiry.current = access?.expiresAt ?? null;
-      await PremiumService.pay();
+      await PremiumService.pay(receiptEmail);
+      setRequestEmail(false);
       localStorage.setItem(pendingKey, 'yes'); setPaymentPending(true); payingRef.current = true; setPaying(true);
     } catch (cause) {
+      if (cause instanceof PremiumError && cause.status === 428) { setRequestEmail(true); setError(''); return; }
       if (cause instanceof PremiumError && cause.status === 401) {
         credentialReady.current = false;
         try { await PremiumService.clear(phone); } catch { /* Preserve the offline entitlement. */ }
@@ -141,7 +149,7 @@ export function PremiumGate({ phone, onSignOut, children, initialCredential, onC
   };
   if (!premiumConfigured) return <>{children}</>;
   const valid = !!access && remaining > 0;
-  const active = valid && stage === 'access';
+  const active = valid && stage === 'access' && !requestEmail;
   const days = Math.ceil(remaining / DAY);
   const price = access ? `GH₵${(access.pricePesewas / 100).toFixed(2)}` : 'GH₵5.50';
   return <>
@@ -159,16 +167,28 @@ export function PremiumGate({ phone, onSignOut, children, initialCredential, onC
     {!active && <div className="premium-lock" role="dialog" aria-modal="true" aria-labelledby="premium-title">
       <section className="account-card">
         <p className="login-brand">MoMo Agent Manager · Premium</p>
-        <h1 id="premium-title">{stage === 'account' || stage === 'activation' ? 'Activate the app' : stage === 'loading' ? 'Opening the app' : 'Renew Premium'}</h1>
-        {(stage === 'account' || stage === 'activation') && <p className="account-hint">Internet is needed for first activation. Daily use works offline.</p>}
-        {stage === 'account' ? <>
+        <h1 id="premium-title">{requestEmail ? 'Pay with Paystack' : stage === 'account' || stage === 'activation' ? 'Activate the app' : stage === 'loading' ? 'Opening the app' : 'Renew Premium'}</h1>
+        {!requestEmail && (stage === 'account' || stage === 'activation') && <p className="account-hint">Internet is needed for first activation. Daily use works offline.</p>}
+        {requestEmail ? <>
+          <p className="account-hint">Enter your email for the payment receipt. It is saved for future renewals.</p>
+          <form className="account-form" onSubmit={event => { event.preventDefault(); void pay(email.trim()); }}>
+            <label>Payment email<input type="email" required maxLength={254} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} disabled={busy} /></label>
+            <button className="account-primary" disabled={busy}>{busy ? 'Opening…' : `Continue to Paystack · ${price}`}</button>
+            <button type="button" className="account-secondary" disabled={busy} onClick={() => { setRequestEmail(false); setError(''); }}>Cancel</button>
+          </form>
+        </> : stage === 'account' ? <>
           <p className="account-hint">Sign-in number: {phone}</p>
           <form className="account-form" onSubmit={event => { event.preventDefault(); void authenticate(); }}>
-            {registering && <label>Receipt email<input type="email" required maxLength={254} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} disabled={busy} /></label>}
-            <label>Premium account password<input type="password" required minLength={8} maxLength={128} autoComplete={registering ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} disabled={busy} /></label>
+            <label>App password<input type="password" required minLength={8} maxLength={128} autoComplete={registering ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} disabled={busy} /></label>
             <button className="account-primary" disabled={busy}>{busy ? 'Please wait…' : 'Activate the app'}</button>
           </form>
           <button className="account-secondary" disabled={busy} onClick={() => { setRegistering(!registering); setError(''); setPassword(''); }}>{registering ? 'Already have Premium? Sign in' : 'First time? Start free trial'}</button>
+          <PaidRecoveryButton phone={phone} disabled={busy} onRecovered={async () => {
+            credentialReady.current = await PremiumService.restore(phone);
+            const cached = await PremiumService.offlineAccess(phone);
+            if (!cached) throw new Error('Could not open the recovered access.');
+            setPassword(''); await apply(cached, true);
+          }} />
           {valid && <button className="account-secondary" onClick={() => setStage('access')}>Continue offline</button>}
         </> : <>
           {stage !== 'activation' && <p className="account-hint">{stage === 'loading' ? 'Please wait…' : `Your ${access?.plan === 'TRIAL' ? 'free month' : 'Premium access'} has ended. Pay ${price} with Paystack for another 30 days. Your records are kept.`}</p>}

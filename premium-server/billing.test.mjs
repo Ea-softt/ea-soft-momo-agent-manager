@@ -8,7 +8,130 @@ import { BillingStore, DAY, MONTH, verifyWebhook } from './billing.mjs';
 import { createBillingServer } from './server.mjs';
 import { once } from 'node:events';
 
-const identity = { phone: '0241234567', email: 'agent@example.com', password: 'secure-test-password' };
+const identity = { phone: '0241234567', email: 'agent@example.com', password: 'secure-test-password', deviceId: 'a'.repeat(64) };
+test('paid password recovery requires the previously linked phone and verified payment; retries never renew twice', async () => {
+  const f = fixture();
+  try {
+    const original = await f.store.register(identity);
+    await assert.rejects(f.store.startRecovery({ ...identity, deviceId: 'b'.repeat(64) }, 'https://billing.example.com/payment/return'), error => error.status === 403);
+    await assert.rejects(f.store.startRecovery({ ...identity, phone: '0201234567' }, 'https://billing.example.com/payment/return'), error => error.status === 403);
+    assert.equal(f.store.db.prepare('SELECT COUNT(*) AS count FROM payments').get().count, 0);
+    const checkout = await f.store.startRecovery(identity, 'https://billing.example.com/payment/return');
+    const options = { phone: identity.phone, deviceId: identity.deviceId, recoveryToken: checkout.recoveryToken, newPassword: 'my-new-password' };
+    assert.notEqual(f.store.db.prepare('SELECT token_hash FROM recovery_sessions').get().token_hash, checkout.recoveryToken);
+    for (const status of ['pending', 'failed', 'abandoned', 'reversed']) {
+      f.setResponse(f.payment({ status }));
+      assert.equal((await f.store.verifyRecovery(options)).paid, false);
+      await assert.rejects(f.store.completeRecovery(options), error => error.status === 402);
+    }
+    const unchanged = await f.store.login(identity);
+    assert.equal(unchanged.access.expiresAt, original.access.expiresAt);
+    f.setResponse(f.payment({ amount: 1 }));
+    await assert.rejects(f.store.completeRecovery(options), error => error.status === 422);
+    f.setResponse(f.payment());
+    assert.equal((await f.store.verifyRecovery(options)).paid, true);
+    const reset = await f.store.completeRecovery(options);
+    assert.equal(reset.recovered, true);
+    assert.equal(reset.access.trialEndsAt, original.access.trialEndsAt);
+    assert.equal(reset.access.expiresAt, original.access.expiresAt + MONTH);
+    assert.throws(() => f.store.authenticate(original.token), error => error.status === 401);
+    await assert.rejects(f.store.login(identity), error => error.status === 401);
+    assert.equal((await f.store.login({ ...identity, password: options.newPassword })).access.expiresAt, reset.access.expiresAt);
+    const retry = await f.store.completeRecovery(options);
+    assert.equal(retry.access.expiresAt, reset.access.expiresAt);
+    await assert.rejects(f.store.completeRecovery({ ...options, newPassword: 'different-password' }), error => error.status === 409);
+    await assert.rejects(f.store.completeRecovery({ ...options, deviceId: 'b'.repeat(64) }), error => error.status === 403);
+    await assert.rejects(f.store.completeRecovery({ ...options, phone: '0201234567' }), error => error.status === 403);
+  } finally { f.store.close(); }
+});
+test('recovery proofs expire, and a login alone cannot enable recovery from an unrelated device', async () => {
+  const f = fixture();
+  try {
+    const account = await f.store.register(identity);
+    const checkout = await f.store.startRecovery(identity, 'https://billing.example.com/payment/return');
+    f.advance(2);
+    await assert.rejects(f.store.verifyRecovery({ ...identity, recoveryToken: checkout.recoveryToken }), error => error.status === 410);
+    const id = f.store.authenticate(account.token);
+    assert.equal(f.store.access(id).expiresAt, account.access.expiresAt);
+    await assert.rejects(f.store.startRecovery({ ...identity, deviceId: 'c'.repeat(64) }, 'https://billing.example.com/payment/return'), error => error.status === 403);
+    await f.store.login({ ...identity, deviceId: 'c'.repeat(64) });
+    assert.ok((await f.store.startRecovery({ ...identity, deviceId: 'c'.repeat(64) }, 'https://billing.example.com/payment/return')).recoveryToken);
+  } finally { f.store.close(); }
+});
+test('clearing phone storage and changing number cannot restart its trial, including after server restart', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'momo-device-trial-'));
+  const path = join(dir, 'billing.sqlite');
+  let store;
+  try {
+    const f = fixture(path); store = f.store;
+    const first = await store.register(identity);
+    f.advance(20);
+    const changed = await store.register({ ...identity, phone: '0201234567', email: 'changed@example.com' });
+    assert.equal(changed.access.expiresAt, first.access.expiresAt);
+    assert.equal(changed.access.expiresAt - changed.access.serverNow, 10 * DAY);
+    store.close(); const restarted = fixture(path); store = restarted.store; restarted.advance(40);
+    const expired = await store.register({ ...identity, phone: '0271234567', email: 'again@example.com' });
+    assert.equal(expired.access.expiresAt, first.access.expiresAt);
+    assert.equal(expired.access.active, false);
+    const another = await store.register({ ...identity, phone: '0261234567', email: 'new-device@example.com', deviceId: 'c'.repeat(64) });
+    assert.equal(another.access.expiresAt - another.access.serverNow, MONTH);
+    const id = store.authenticate(expired.token);
+    const order = await store.checkout(id, 'https://billing.example.com/payment/return');
+    restarted.setResponse(restarted.payment());
+    assert.equal((await store.verify(order.reference, id)).expiresAt - expired.access.serverNow, MONTH);
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS count FROM trial_devices').get().count, 2);
+  } finally { store?.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+test('existing account device enrollment uses original trial dates and preserves paid access', async () => {
+  const f = fixture();
+  try {
+    const original = await f.store.register(identity), id = f.store.authenticate(original.token);
+    const order = await f.store.checkout(id, 'https://billing.example.com/payment/return');
+    f.setResponse(f.payment()); const paid = await f.store.verify(order.reference, id);
+    // Simulate an account from an older release with no recorded device identity.
+    f.store.db.prepare('DELETE FROM trial_devices').run(); f.advance(40);
+    const bound = f.store.bindDevice(id, identity.deviceId);
+    assert.equal(bound.expiresAt, paid.expiresAt);
+    const changed = await f.store.register({ ...identity, phone: '0201234567', email: 'changed@example.com' });
+    assert.equal(changed.access.trialEndsAt, original.access.trialEndsAt);
+    assert.equal(changed.access.active, false);
+    assert.notEqual(changed.access.expiresAt, paid.expiresAt);
+  } finally { f.store.close(); }
+});
+test('registration rejects absent or invalid device IDs and failed accounts cannot consume device trials', async () => {
+  const f = fixture();
+  try {
+    for (const deviceId of [undefined, '', 'not-an-id', '0'.repeat(64), 'a'.repeat(63)]) {
+      await assert.rejects(f.store.register({ ...identity, deviceId }), error => error.status === 400);
+    }
+    assert.equal(f.store.db.prepare('SELECT COUNT(*) AS count FROM accounts').get().count, 0);
+    await f.store.register(identity);
+    await assert.rejects(f.store.register({ ...identity, deviceId: 'b'.repeat(64) }), error => error.status === 409);
+    assert.equal(f.store.db.prepare('SELECT COUNT(*) AS count FROM trial_devices').get().count, 1);
+    await assert.rejects(f.store.login({ ...identity, password: 'incorrect-password', deviceId: 'b'.repeat(64) }), error => error.status === 401);
+    assert.equal(f.store.db.prepare('SELECT COUNT(*) AS count FROM trial_devices').get().count, 1);
+  } finally { f.store.close(); }
+});
+test('phone-only activation needs no email; checkout collects a real email without changing original expiry', async () => {
+  const f = fixture();
+  try {
+    const session = await f.store.register({ phone: identity.phone, password: identity.password, deviceId: identity.deviceId });
+    const id = f.store.authenticate(session.token);
+    const second = await f.store.register({ phone: '0201234567', password: identity.password, deviceId: 'b'.repeat(64) });
+    assert.notEqual(f.store.authenticate(second.token), id);
+    await assert.rejects(f.store.checkout(id, 'https://billing.example.com/payment/return'), error => error.status === 428);
+    assert.equal(f.store.db.prepare('SELECT COUNT(*) AS count FROM payments').get().count, 0);
+    assert.equal(f.store.access(id).expiresAt, session.access.expiresAt);
+    await assert.rejects(f.store.register({ phone: identity.phone, password: identity.password, deviceId: identity.deviceId }), error => error.status === 409);
+    const restored = await f.store.login({ phone: identity.phone, password: identity.password });
+    assert.equal(restored.access.expiresAt, session.access.expiresAt);
+    await assert.rejects(f.store.checkout(id, 'https://billing.example.com/payment/return', 'invalid-email'), error => error.status === 400);
+    await f.store.checkout(id, 'https://billing.example.com/payment/return', identity.email);
+    assert.equal(f.store.account(id).email, identity.email);
+    assert.equal(f.store.access(id).expiresAt, session.access.expiresAt);
+    await f.store.checkout(id, 'https://billing.example.com/payment/return');
+  } finally { f.store.close(); }
+});
 function fixture(path = ':memory:') {
   let now = Date.UTC(2026, 9, 2);
   let initialized;
@@ -145,11 +268,12 @@ test('HTTP routes protect access and checkout, reject untrusted origins and unsi
   const dir = mkdtempSync(join(tmpdir(), 'momo-premium-http-test-'));
   const secret = 'sk_test_testing_only';
   let initialized;
+  let simulatedTransactionId = 7654321;
   const server = createBillingServer({ publicUrl: 'https://billing.example.com/premium', secret, price: 550,
     databasePath: join(dir, 'billing.sqlite'), origins: ['https://localhost'],
     paystack: async (path, data) => {
-      if (data) { initialized = data; return { authorization_url: 'https://checkout.paystack.com/testing' }; }
-      return { ...initialized, status: 'success', id: 7654321 };
+      if (data) { initialized = data; simulatedTransactionId++; return { authorization_url: 'https://checkout.paystack.com/testing' }; }
+      return { ...initialized, status: 'success', id: simulatedTransactionId };
     } });
   try {
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
@@ -163,11 +287,15 @@ test('HTTP routes protect access and checkout, reject untrusted origins and unsi
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { service: 'mom-manager', status: 'ok' });
     assert.equal((await call('/payments/initialize', {})).status, 401);
+    assert.equal((await call('/device/bind', { deviceId: identity.deviceId })).status, 401);
+    assert.equal((await call('/auth/register', { phone: identity.phone, password: identity.password })).status, 400);
     assert.equal((await call('/auth/register', identity, undefined, 'https://untrusted.example')).status, 403);
     const registered = await call('/auth/register', identity);
     assert.equal(registered.status, 200);
     assert.equal(registered.headers.get('access-control-allow-origin'), 'https://localhost');
     const session = await registered.json();
+    assert.equal((await call('/device/bind', { deviceId: identity.deviceId }, session.token)).status, 200);
+    assert.equal((await call('/device/bind', { deviceId: 'invalid' }, session.token)).status, 400);
     const initializedResponse = await call('/payments/initialize', {}, session.token);
     assert.equal(initializedResponse.status, 200);
     const checkout = await initializedResponse.json();
@@ -184,6 +312,29 @@ test('HTTP routes protect access and checkout, reject untrusted origins and unsi
     const returnPage = await fetch(`${base}/payment/return?reference=FORGED`);
     assert.equal(returnPage.status, 200);
     assert.equal((await (await call('/access', undefined, session.token)).json()).expiresAt, session.access.expiresAt + MONTH);
+    const phoneOnly = await call('/auth/register', { phone: '0201234567', password: identity.password, deviceId: 'b'.repeat(64) });
+    assert.equal(phoneOnly.status, 200);
+    const phoneSession = await phoneOnly.json();
+    assert.equal((await call('/payments/initialize', {}, phoneSession.token)).status, 428);
+    const paymentEmail = 'payment-only@example.com';
+    assert.equal((await call('/payments/initialize', { email: paymentEmail }, phoneSession.token)).status, 200);
+    assert.equal(initialized.email, paymentEmail);
+    assert.equal((await (await call('/access', undefined, phoneSession.token)).json()).expiresAt, phoneSession.access.expiresAt);
+    // A private saved session enrolls an older installation for recovery without asking for its forgotten password.
+    assert.equal((await call('/recovery/start', { phone: identity.phone, deviceId: 'c'.repeat(64), email: identity.email }, phoneSession.token)).status, 403);
+    const recoveryStart = await call('/recovery/start', { phone: identity.phone, deviceId: 'c'.repeat(64), email: identity.email }, session.token);
+    assert.equal(recoveryStart.status, 200);
+    const recovery = await recoveryStart.json();
+    const recoveryBody = { phone: identity.phone, deviceId: 'c'.repeat(64), recoveryToken: recovery.recoveryToken };
+    const recoveryVerified = await call('/recovery/verify', recoveryBody);
+    assert.equal(recoveryVerified.status, 200);
+    assert.equal((await recoveryVerified.json()).paid, true);
+    const complete = await call('/recovery/complete', { ...recoveryBody, newPassword: 'http-new-password' });
+    assert.equal(complete.status, 200);
+    const recovered = await complete.json();
+    assert.equal(recovered.recovered, true);
+    assert.equal(recovered.access.expiresAt, session.access.expiresAt + 2 * MONTH);
+    assert.equal((await call('/access', undefined, session.token)).status, 401);
   } finally {
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
     rmSync(dir, { recursive: true, force: true });
