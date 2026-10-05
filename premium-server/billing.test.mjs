@@ -9,6 +9,107 @@ import { createBillingServer } from './server.mjs';
 import { once } from 'node:events';
 
 const identity = { phone: '0241234567', email: 'agent@example.com', password: 'secure-test-password', deviceId: 'a'.repeat(64) };
+test('passwordless checkout bypasses a mismatched Premium password but requires its own verified payment', async () => {
+  const f = fixture();
+  try {
+    const original = await f.store.register(identity), id = f.store.authenticate(original.token);
+    const passwordHash = f.store.account(id).password_hash;
+    const previous = await f.store.checkout(id, 'https://billing.example.com/payment/return');
+    f.setResponse(f.payment()); const alreadyPaid = await f.store.verify(previous.reference, id);
+    const purchase = await f.store.startPurchase({ phone: identity.phone, deviceId: identity.deviceId,
+      password: 'different-local-password' }, 'https://billing.example.com/payment/return');
+    const proof = { phone: identity.phone, deviceId: identity.deviceId, purchaseToken: purchase.purchaseToken };
+    assert.equal('access' in purchase, false); assert.equal('token' in purchase, false);
+    assert.equal(f.store.account(id).password_hash, passwordHash);
+    f.setResponse(f.payment({ status: 'pending', id: 1234568 }));
+    assert.deepEqual(await f.store.verifyPurchase(proof), { paid: false });
+    assert.equal(f.store.access(id).expiresAt, alreadyPaid.expiresAt);
+    await assert.rejects(f.store.verifyPurchase({ ...proof, deviceId: 'b'.repeat(64) }), error => error.status === 403);
+    await assert.rejects(f.store.verifyPurchase({ ...proof, phone: '0201234567' }), error => error.status === 403);
+    f.setResponse(f.payment({ amount: 1, id: 1234568 }));
+    await assert.rejects(f.store.verifyPurchase(proof), error => error.status === 422);
+    f.setResponse(f.payment({ id: 1234568 }));
+    const paid = await f.store.verifyPurchase(proof);
+    assert.equal(paid.paid, true); assert.equal(paid.deviceBound, true);
+    assert.equal(paid.access.expiresAt, alreadyPaid.expiresAt + MONTH);
+    assert.equal((await f.store.verifyPurchase(proof)).access.expiresAt, paid.access.expiresAt);
+    assert.equal(f.store.account(id).password_hash, passwordHash);
+    f.advance(2);
+    await assert.rejects(f.store.verifyPurchase(proof), error => error.status === 410);
+  } finally { f.store.close(); }
+});
+test('a new agent can open Paystack without registering a Premium password or receiving trial access', async () => {
+  let page, payment;
+  const store = new BillingStore(':memory:', { paystack: async (path, body) => {
+    if (path === '/page') { page = body; return { slug: body.slug }; }
+    if (path.startsWith('/transaction?')) return payment ? [payment] : [];
+    return payment;
+  } });
+  try {
+    const purchase = await store.startPurchase({ phone: identity.phone, deviceId: identity.deviceId }, 'https://billing.example.com/payment/return');
+    assert.ok(purchase.url.startsWith('https://paystack.com/pay/'));
+    assert.equal('access' in purchase, false);
+    const proof = { phone: identity.phone, deviceId: identity.deviceId, purchaseToken: purchase.purchaseToken };
+    assert.deepEqual(await store.verifyPurchase(proof), { paid: false });
+    payment = { reference: 'PAGE-PURCHASE', status: 'success', id: 321456, amount: 550, currency: 'GHS', metadata: page.metadata };
+    const verified = await store.verifyPurchase(proof);
+    assert.equal(verified.paid, true);
+    assert.ok(verified.access.expiresAt - verified.access.serverNow <= MONTH);
+    assert.equal(verified.access.plan, 'PREMIUM');
+  } finally { store.close(); }
+});
+test('direct checkout collects email on Paystack and verifies the page payment before granting one month', async () => {
+  let page, payment;
+  const now = Date.UTC(2026, 9, 5);
+  const store = new BillingStore(':memory:', { clock: () => now, paystack: async (path, body) => {
+    if (path === '/page') { page = body; return { slug: body.slug }; }
+    if (path.startsWith('/transaction?')) return payment ? [payment] : [];
+    return payment;
+  } });
+  try {
+    const session = await store.register({ ...identity, email: undefined });
+    const id = store.authenticate(session.token);
+    const checkout = await store.checkout(id, 'https://billing.example.com/payment/return', undefined, false, true);
+    assert.equal(checkout.url, `https://paystack.com/pay/${page.slug}`);
+    assert.equal(page.amount, 550); assert.equal(page.currency, 'GHS'); assert.equal(page.fixed_amount, true);
+    assert.equal('email' in page, false);
+    assert.equal((await store.verifyPending(id)).active, false);
+    payment = { reference: 'PAYSTACK-PAGE-REFERENCE', id: 987654, status: 'success', amount: 1,
+      currency: 'GHS', metadata: page.metadata };
+    await assert.rejects(store.verify(payment.reference, id), error => error.status === 422);
+    assert.equal(store.access(id).active, false);
+    payment.amount = 550;
+    const access = await store.verifyPending(id);
+    assert.equal(access.plan, 'PREMIUM'); assert.equal(access.expiresAt - access.serverNow, MONTH);
+    assert.equal((await store.verify(payment.reference, id)).expiresAt, access.expiresAt);
+  } finally { store.close(); }
+});
+test('legacy trial bonuses are corrected once from verified payments; two payments retain two months', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'momo-paid-duration-'));
+  const path = join(dir, 'billing.sqlite');
+  let store;
+  try {
+    const f = fixture(path); store = f.store;
+    const session = await store.register(identity), id = store.authenticate(session.token);
+    const first = await store.checkout(id, 'https://billing.example.com/payment/return');
+    f.setResponse(f.payment());
+    const paid = await store.verify(first.reference, id);
+    assert.equal(paid.expiresAt - paid.serverNow, MONTH);
+    f.advance(10);
+    const second = await store.checkout(id, 'https://billing.example.com/payment/return');
+    f.setResponse(f.payment({ id: 1234568 }));
+    const renewed = await store.verify(second.reference, id);
+    assert.equal(renewed.expiresAt, paid.expiresAt + MONTH);
+    store.db.prepare('UPDATE accounts SET paid_until=?,trial_end=? WHERE id=?')
+      .run(renewed.expiresAt + MONTH, session.access.serverNow + MONTH, id);
+    store.db.prepare('DELETE FROM billing_migrations').run();
+    store.close(); store = fixture(path).store;
+    assert.equal(store.access(id).expiresAt, renewed.expiresAt);
+    store.close(); store = fixture(path).store;
+    assert.equal(store.access(id).expiresAt, renewed.expiresAt);
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS count FROM payments').get().count, 2);
+  } finally { store?.close(); rmSync(dir, { recursive: true, force: true }); }
+});
 test('paid password recovery requires the previously linked phone and verified payment; retries never renew twice', async () => {
   const f = fixture();
   try {
@@ -67,14 +168,14 @@ test('clearing phone storage and changing number cannot restart its trial, inclu
     const first = await store.register(identity);
     f.advance(20);
     const changed = await store.register({ ...identity, phone: '0201234567', email: 'changed@example.com' });
-    assert.equal(changed.access.expiresAt, first.access.expiresAt);
-    assert.equal(changed.access.expiresAt - changed.access.serverNow, 10 * DAY);
+    assert.equal(changed.access.active, false);
+    assert.equal(changed.access.expiresAt, changed.access.serverNow);
     store.close(); const restarted = fixture(path); store = restarted.store; restarted.advance(40);
     const expired = await store.register({ ...identity, phone: '0271234567', email: 'again@example.com' });
-    assert.equal(expired.access.expiresAt, first.access.expiresAt);
+    assert.equal(expired.access.expiresAt, expired.access.serverNow);
     assert.equal(expired.access.active, false);
     const another = await store.register({ ...identity, phone: '0261234567', email: 'new-device@example.com', deviceId: 'c'.repeat(64) });
-    assert.equal(another.access.expiresAt - another.access.serverNow, MONTH);
+    assert.equal(another.access.active, false);
     const id = store.authenticate(expired.token);
     const order = await store.checkout(id, 'https://billing.example.com/payment/return');
     restarted.setResponse(restarted.payment());
@@ -145,12 +246,17 @@ function fixture(path = ':memory:') {
     payment: (changes = {}) => ({ status: 'success', reference: initialized.reference, amount: initialized.amount,
       currency: initialized.currency, metadata: initialized.metadata, id: 1234567, ...changes }) };
 }
-test('trial warns exactly five days before expiry, then locks', async () => {
+test('new accounts have no trial; paid access warns five days before expiry and locks', async () => {
   const f = fixture();
   try {
     const session = await f.store.register(identity), id = f.store.authenticate(session.token);
-    assert.equal(session.access.expiresAt - session.access.serverNow, MONTH);
-    assert.equal(session.access.reminder, false);
+    assert.equal(session.access.active, false);
+    assert.equal(session.access.expiresAt, session.access.serverNow);
+    const order = await f.store.checkout(id, 'https://billing.example.com/payment/return');
+    f.setResponse(f.payment());
+    const paid = await f.store.verify(order.reference, id);
+    assert.equal(paid.expiresAt - paid.serverNow, MONTH);
+    assert.equal(paid.reminder, false);
     f.advance(24); assert.equal(f.store.access(id).reminder, false);
     f.advance(1); assert.equal(f.store.access(id).reminder, true);
     f.advance(5); assert.equal(f.store.access(id).active, false);
@@ -172,15 +278,18 @@ test('reinstall/server restart preserves original trial and paid access', async 
     await assert.rejects(store.register(identity), error => error.status === 409);
   } finally { store?.close(); rmSync(dir, { recursive: true, force: true }); }
 });
-test('each paid reference extends once; early renewal preserves remaining trial', async () => {
+test('each paid reference extends once; first payment ignores legacy trial time', async () => {
   const f = fixture();
   try {
     const session = await f.store.register(identity), id = f.store.authenticate(session.token);
+    // Simulate an old account with twenty days of unused trial.
+    f.store.db.prepare('UPDATE accounts SET trial_end=? WHERE id=?').run(session.access.serverNow + MONTH, id);
     f.advance(10);
     const order = await f.store.checkout(id, 'https://billing.example.com/payment/return');
     f.setResponse(f.payment());
     const paid = await f.store.verify(order.reference, id);
-    assert.equal(paid.expiresAt, session.access.expiresAt + MONTH);
+    assert.equal(paid.expiresAt - paid.serverNow, MONTH);
+    assert.equal(paid.plan, 'PREMIUM');
     assert.equal(paid.pricePesewas, 550);
     f.advance(5);
     assert.equal((await f.store.verify(order.reference, id)).expiresAt, paid.expiresAt);
@@ -308,10 +417,11 @@ test('HTTP routes protect access and checkout, reject untrusted origins and unsi
       headers: { 'x-paystack-signature': createHmac('sha512', secret).update(body).digest('hex') } });
     assert.equal(webhook.status, 200);
     const restored = await call('/auth/login', identity);
-    assert.equal((await restored.json()).access.expiresAt, session.access.expiresAt + MONTH);
+    const paidExpiry = (await restored.json()).access.expiresAt;
+    assert.ok(paidExpiry >= session.access.serverNow + MONTH && paidExpiry <= Date.now() + MONTH);
     const returnPage = await fetch(`${base}/payment/return?reference=FORGED`);
     assert.equal(returnPage.status, 200);
-    assert.equal((await (await call('/access', undefined, session.token)).json()).expiresAt, session.access.expiresAt + MONTH);
+    assert.equal((await (await call('/access', undefined, session.token)).json()).expiresAt, paidExpiry);
     const phoneOnly = await call('/auth/register', { phone: '0201234567', password: identity.password, deviceId: 'b'.repeat(64) });
     assert.equal(phoneOnly.status, 200);
     const phoneSession = await phoneOnly.json();
@@ -333,7 +443,7 @@ test('HTTP routes protect access and checkout, reject untrusted origins and unsi
     assert.equal(complete.status, 200);
     const recovered = await complete.json();
     assert.equal(recovered.recovered, true);
-    assert.equal(recovered.access.expiresAt, session.access.expiresAt + 2 * MONTH);
+    assert.equal(recovered.access.expiresAt, paidExpiry + MONTH);
     assert.equal((await call('/access', undefined, session.token)).status, 401);
   } finally {
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });

@@ -84,6 +84,7 @@
 }
 .premium-banner button { border: 1px solid var(--border); background: var(--surface); color: var(--heading); border-radius: 8px; padding: 8px; }
 .premium-reminder { border-bottom: 2px solid #d97706; }
+.premium-content button:disabled { opacity: 0.45; cursor: not-allowed !important; }
 .premium-lock {
   position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center;
   justify-content: center; padding: 20px; background: var(--surface-soft); overflow-y: auto;

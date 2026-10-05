@@ -13,6 +13,15 @@ function memoryStore(): StatePersistence & { state: DatabaseState | null; fail: 
   };
 }
 const transaction = { type: 'CASH_IN' as const, customerPhone: '0241234567', amountPesewas: 10001, provider: 'MTN', status: 'SUCCESSFUL' as const, explicitReference: 'EA-20261001-000001' };
+test('new working capital starts at zero and existing recorded balances survive reopening', async () => {
+  const store = memoryStore(); const manager = new MomoDatabaseManager(); await manager.initialize(store);
+  assert.deepEqual(manager.getBalance(), { cashPesewas: 0, floatPesewas: 0 });
+  assert.equal(store.state!.adjustments[0].cashDeltaPesewas, 0);
+  await manager.recordTransactionAtomic(transaction);
+  const existing = manager.getBalance();
+  const reopened = new MomoDatabaseManager(); await reopened.initialize(store);
+  assert.deepEqual(reopened.getBalance(), existing);
+});
 
 test('daily references restart at one, survive reopen and deletion, and reserve concurrent numbers uniquely', async context => {
   context.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 4, 12).getTime() });

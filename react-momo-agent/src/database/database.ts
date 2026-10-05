@@ -45,8 +45,8 @@ export class MomoDatabaseManager {
   private initialState(): DatabaseState {
     return {
       settings: {
-        physical_cash_pesewas: '200000', // GH₵ 2,000.00
-        momo_float_pesewas: '300000',    // GH₵ 3,000.00
+        physical_cash_pesewas: '0',
+        momo_float_pesewas: '0',
         agent_name: 'MoMo Agent',
         storeName: '',
         agent_phone: '0241234567',
@@ -59,8 +59,8 @@ export class MomoDatabaseManager {
         {
           id: 1,
           adjustmentType: 'OPENING_BALANCE',
-          cashDeltaPesewas: 200000,
-          floatDeltaPesewas: 300000,
+          cashDeltaPesewas: 0,
+          floatDeltaPesewas: 0,
           reason: 'Initial setup opening working capital',
           createdAt: new Date().toISOString()
         }
@@ -72,9 +72,9 @@ export class MomoDatabaseManager {
           entryType: 'ADJUSTMENT',
           reference: 'INIT-SETUP',
           cashBeforePesewas: 0,
-          cashAfterPesewas: 200000,
+          cashAfterPesewas: 0,
           floatBeforePesewas: 0,
-          floatAfterPesewas: 300000,
+          floatAfterPesewas: 0,
           description: 'Opening Capital Recorded in SQLite',
           timestamp: new Date().toISOString()
         }

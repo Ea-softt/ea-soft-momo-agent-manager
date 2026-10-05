@@ -20,3 +20,9 @@ export function validateAccess(value: PremiumAccess, phone: string): PremiumAcce
       value.active !== (value.expiresAt > value.serverNow)) throw new Error('Could not verify Premium access for this agent.');
   return value;
 }
+export function hasPaidAccess(access: PremiumAccess | null, remaining: number): boolean {
+  return access?.plan === 'PREMIUM' && access.active && remaining > 0;
+}
+export function isNewPaidPeriod(access: PremiumAccess, previousExpiry: number): boolean {
+  return access.active && access.plan === 'PREMIUM' && access.expiresAt > previousExpiry;
+}

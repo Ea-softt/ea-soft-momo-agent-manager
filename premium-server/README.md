@@ -1,6 +1,23 @@
 # Premium billing server
 
-This server grants one **30-day trial per enrolled Android device and account**, warns within the final five days, and charges **GH₵5.50 for 30 more days** through hosted Paystack checkout. Registering a different phone on an enrolled device inherits its original trial expiry, including an already expired trial. Renewals extend from the later of the current expiry or the payment verification time. Carrier transactions continue through USSD; Paystack is used only for the app subscription.
+Premium costs **GH₵5.50 for 30 days** through hosted Paystack checkout. New accounts have no free trial. First payment starts at verification time; renewals add 30 days to the later of verification time or the existing paid expiry. Unused legacy trial time is never added. On the first updated server startup, a one-time migration recalculates existing subscriptions from verified payment history to remove old trial bonuses while preserving every paid month. Carrier transactions continue through USSD; Paystack is used only for the app subscription.
+
+After deploying, agents with an old offline expiry can select **Confirm Premium** online once to save the corrected expiry on their phone. Daily use then remains offline. New financial accounts start with zero cash and zero float; existing balances are preserved.
+
+The app uses `direct: true` for checkout. Accounts without a saved email open a
+fixed-amount Paystack payment page that collects email on Paystack. Each page has
+an unpredictable order reference and account metadata. The callback and signed
+webhook retrieve the authoritative transaction before crediting one month;
+pending-payment checks can recover a missed callback or webhook. Deploy the
+updated server before running the app with this direct checkout flow.
+
+Normal app checkout uses public `/purchase/start` and `/purchase/verify` routes;
+it never validates a Premium password. The app's local sign-in still protects
+records. Checkout creates a 24-hour random purchase capability bound to the
+contact number, Android device hash and one order. Only that order's verified
+payment can issue billing credentials and save offline access. An existing paid
+subscription, another order or a client success flag cannot satisfy a new purchase.
+Existing server passwords are preserved and no password reset occurs in checkout.
 
 ## Setup
 

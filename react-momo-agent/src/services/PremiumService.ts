@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { validateAccess, type PremiumAccess } from './premiumAccess';
+import { validateAccess, isNewPaidPeriod, type PremiumAccess } from './premiumAccess';
 import { OfflinePremium } from './offlinePremium';
 export { premiumRemaining } from './premiumAccess';
 export type { PremiumAccess } from './premiumAccess';
@@ -55,6 +55,27 @@ async function retainCredential(phone: string, value: string, bound: boolean) {
   token = value; deviceBound = bound;
 }
 export const PremiumService = {
+  async startPurchase(phone: string) {
+    return request<{ url: string; purchaseToken: string }>('/purchase/start', { phone, deviceId: await phoneDeviceId() });
+  },
+  async verifyPurchase(phone: string, purchaseToken: string) {
+    const result = await request<{ paid: boolean; token?: string; access?: PremiumAccess; deviceBound?: boolean; recoveryEnabled?: boolean }>(
+      '/purchase/verify', { phone, purchaseToken, deviceId: await phoneDeviceId() });
+    if (!result.paid) return null;
+    if (!result.access || !result.token || !/^[A-Za-z0-9_-]{43}$/.test(result.token) || result.deviceBound !== true || result.recoveryEnabled !== true)
+      throw new Error('Could not verify this payment.');
+    const access = validateAccess(result.access, phone);
+    if (!access.active || access.plan !== 'PREMIUM') throw new Error('Paid access has expired.');
+    await retainCredential(phone, result.token, true);
+    return saveAccess(phone, access);
+  },
+  async openPurchase(urlString: string) {
+    const url = new URL(urlString);
+    if (url.protocol !== 'https:' || !(url.hostname === 'checkout.paystack.com' || (url.hostname === 'paystack.com' && url.pathname.startsWith('/pay/'))))
+      throw new Error('Invalid payment address.');
+    if (android()) await native.openPremiumCheckout({ url: url.href });
+    else throw new Error('Use the installed Android app for payment.');
+  },
   isDeviceBound: () => !android() || deviceBound,
   // Android elapsedRealtime includes deep sleep; the editable device date is never used.
   clock: async () => android() ? (await native.getPremiumClock()).milliseconds : performance.now(),
@@ -67,7 +88,7 @@ export const PremiumService = {
     else { token = localStorage.getItem(credentialKey(phone)) || ''; deviceBound = false; }
     return !!token;
   },
-  async authenticate(phone: string, password: string, email?: string, register = email !== undefined) {
+  async authenticate(phone: string, password: string, email?: string, register = email !== undefined, saveOffline = true) {
     if (register && !android()) throw new Error('Activate a new trial in the installed Android app.');
     const deviceId = android() ? await phoneDeviceId() : undefined;
     const result = await request<{ token: string; access: PremiumAccess; deviceBound?: boolean; recoveryEnabled?: boolean }>(register ? '/auth/register' : '/auth/login', { phone, password,
@@ -76,7 +97,7 @@ export const PremiumService = {
     if (android() && (result.deviceBound !== true || result.recoveryEnabled !== true)) throw new Error('Update the billing server to enable device and recovery protection, then activate again.');
     if (!/^[A-Za-z0-9_-]{43}$/.test(result.token)) throw new Error('Could not save Premium sign-in.');
     await retainCredential(phone, result.token, android());
-    return saveAccess(phone, access);
+    return saveOffline ? saveAccess(phone, access) : access;
   },
   async clear(phone: string) {
     token = '';
@@ -84,20 +105,26 @@ export const PremiumService = {
     if (android()) await native.setPremiumCredential({ server, token: '' });
     else localStorage.removeItem(credentialKey(phone));
   },
-  async verify(phone: string) {
+  async verify(phone: string, minimumExpiry?: number, saveOffline = true) {
+    const retain = async (access: PremiumAccess) => {
+      if (minimumExpiry !== undefined && !isNewPaidPeriod(access, minimumExpiry)) {
+        throw new PremiumError('Complete a new payment to unlock Premium on this installation.', 402);
+      }
+      return saveOffline ? saveAccess(phone, access) : access;
+    };
     if (android() && !deviceBound) {
       const result = await request<PremiumAccess & { deviceBound?: boolean; recoveryEnabled?: boolean }>('/device/bind', { deviceId: await phoneDeviceId() });
       if (result.deviceBound !== true || result.recoveryEnabled !== true) throw new Error('Update the billing server to register this phone for recovery.');
       const access = validateAccess(result, phone);
       await retainCredential(phone, token, true);
-      return saveAccess(phone, access);
+      return retain(access);
     }
-    return saveAccess(phone, validateAccess(await request<PremiumAccess>('/payments/verify', {}), phone));
+    return retain(validateAccess(await request<PremiumAccess>('/payments/verify', {}), phone));
   },
   async pay(email?: string) {
-    const checkout = await request<{ url: string }>('/payments/initialize', email === undefined ? {} : { email });
+    const checkout = await request<{ url: string }>('/payments/initialize', { direct: true, ...(email === undefined ? {} : { email }) });
     const url = new URL(checkout.url);
-    if (url.protocol !== 'https:' || url.hostname !== 'checkout.paystack.com') throw new Error('Invalid payment address.');
+    if (url.protocol !== 'https:' || !(url.hostname === 'checkout.paystack.com' || (url.hostname === 'paystack.com' && url.pathname.startsWith('/pay/')))) throw new Error('Invalid payment address.');
     if (android()) await native.openPremiumCheckout({ url: url.href });
     else {
       const opened = window.open(url.href, '_blank');

@@ -1,18 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Fingerprint, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 import App from '../App';
+import { PremiumGate } from './PremiumGate';
+import type { ActivationCredential } from '../services/premiumActivation';
 import { AuthService } from '../services/AuthService';
 import type { AuthStatus } from '../services/AuthService';
 import { db } from '../database/database';
 import { createPersistence } from '../database/persistence';
 import { normalizeCustomerNumber } from '../utils/customerNumbers';
 import { AgentProfileForm } from './AgentProfileForm';
-import { PremiumGate } from './PremiumGate';
 import { validateAgentProfile } from '../utils/agentProfile';
 import type { AgentProfile } from '../types';
-import type { ActivationCredential } from '../services/premiumActivation';
-import { PaidRecoveryButton } from './PaidRecoveryButton';
-import { premiumConfigured } from '../services/PremiumService';
 
 export function AuthGate() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -21,7 +19,6 @@ export function AuthGate() {
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [companyName, setCompanyName] = useState('');
-  const [activationCredential, setActivationCredential] = useState<ActivationCredential | null>(null);
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -68,8 +65,6 @@ export function AuthGate() {
             agentPhone: normalized, email: '', agentId: '', companyAddress: '' });
         }
         session = await (status.configured ? AuthService.signIn : AuthService.createAccount)({ phone: normalized, password });
-        // Only held in memory until activation; never saved as a second password.
-        setActivationCredential({ password, ...(newProfile ? { register: true } : {}) });
       }
       await openRecords(session, newProfile);
     } catch (cause) {
@@ -82,11 +77,9 @@ export function AuthGate() {
   const signOut = async () => {
     const session = await AuthService.signOut();
     setStatus(session); setStage('login'); setError(''); setPassword(''); setConfirmation('');
-    setActivationCredential(null);
     setPhone(session.phone);
   };
-  if (stage === 'ready') return <PremiumGate phone={status?.phone || ''} onSignOut={signOut}
-    initialCredential={activationCredential} onCredentialConsumed={() => setActivationCredential(null)}><App onSignOut={signOut} /></PremiumGate>;
+  if (stage === 'ready') return <PremiumGate phone={status?.phone || ''} onSignOut={signOut}><App onSignOut={signOut} /></PremiumGate>;
   if (stage === 'profile') {
     const settings = db.getSettings();
     return <main className="login-page"><AgentProfileForm firstUse initial={{ ...settings,
@@ -99,13 +92,13 @@ export function AuthGate() {
       <div className="login-symbol"><ShieldCheck size={32} aria-hidden="true" /></div>
       <p className="login-brand">MoMo Agent Manager</p>
       <h1>{creating ? 'Set up your agent account' : 'Welcome back'}</h1>
-      <p className="account-hint">{creating ? 'Enter your details once. Internet is needed for first activation; daily use works offline.' : 'Sign in to access your agent records.'}</p>
+      <p className="account-hint">{creating ? 'Enter your company name, contact number and password to get started.' : 'Sign in to access your agent records.'}</p>
       {stage === 'loading' ? <p role="status">Opening sign-in…</p> : <>
         {status && <form className="account-form" onSubmit={event => { event.preventDefault(); void signIn(); }}>
           {creating && <>
             <label htmlFor="setup-company">Company name<input id="setup-company" autoComplete="organization" required maxLength={250} value={companyName} disabled={busy} onChange={event => setCompanyName(event.target.value)} /></label>
           </>}
-          <label htmlFor="login-phone">Sign-in phone number
+          <label htmlFor="login-phone">Agent contact number
             <input id="login-phone" type="tel" autoComplete="username" inputMode="tel" required
               placeholder="024 123 4567" value={phone} disabled={busy} onChange={event => setPhone(event.target.value)} />
           </label>
@@ -125,10 +118,8 @@ export function AuthGate() {
             </label>
             <p className="account-hint">Use at least 8 characters. This is your app password; keep your MoMo PIN for the carrier prompt.</p>
           </>}
-          <button type="submit" className="account-primary" disabled={busy}>{busy ? 'Please wait…' : creating ? 'Set up & activate' : 'Sign in'}</button>
+          <button type="submit" className="account-primary" disabled={busy}>{busy ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}</button>
         </form>}
-        {premiumConfigured && <PaidRecoveryButton phone={status?.configured ? status.phone : ''} disabled={busy}
-          onRecovered={async session => { setActivationCredential(null); await openRecords(session); }} />}
         {status?.configured && status.biometricEnabled && <button type="button" className="account-secondary biometric-button"
           disabled={busy || !status.biometricAvailable} onClick={() => void signIn(true)}>
           <Fingerprint size={24} aria-hidden="true" /> Sign in with fingerprint

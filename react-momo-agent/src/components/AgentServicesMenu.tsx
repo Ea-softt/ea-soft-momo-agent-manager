@@ -5,6 +5,7 @@ import type { UssdStatus } from '../services/UssdService';
 import { CustomerNumberInput } from './CustomerNumberInput';
 import { db } from '../database/database';
 import { USSD_NETWORKS } from '../services/ussdProfiles';
+import { usePremiumActive } from '../services/PremiumContext';
 import type { UssdNetwork } from '../services/ussdProfiles';
 
 const services = [
@@ -30,6 +31,7 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
   transactionPending: boolean; defaultNetwork?: string;
   onStartFinancial: (action: 'PAY_TO_AGENT' | 'AIRTIME', network: UssdNetwork, phone: string, amount: string) => Promise<void>;
 }) {
+  const premiumActive = usePremiumActive();
   const initialNetwork = USSD_NETWORKS.includes(defaultNetwork as UssdNetwork) ? defaultNetwork as UssdNetwork : 'MTN';
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -52,11 +54,11 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
   const amountField = useRef<HTMLInputElement>(null);
   const autoStarted = useRef('');
   useEffect(() => {
-    if (selected && automatic && action && !needsDetails && !transactionPending && UssdService.isAndroid() && autoStarted.current !== action) {
+    if (premiumActive && selected && automatic && action && !needsDetails && !transactionPending && UssdService.isAndroid() && autoStarted.current !== action) {
       autoStarted.current = action;
       form.current?.requestSubmit();
     }
-  }, [selected, automatic, action, needsDetails, transactionPending]);
+  }, [premiumActive, selected, automatic, action, needsDetails, transactionPending]);
   useEffect(() => {
     if (!open && !selected) return;
     const outside = (event: PointerEvent) => {
@@ -105,12 +107,13 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
       </button>
       {open && <nav id="agent-service-options" className="agent-service-options" aria-label="Agent services">
         {services.map((service, index) => <button key={service.label} ref={index === 0 ? firstItem : undefined}
-          type="button" disabled={transactionPending} onClick={() => {
+          type="button" disabled={!premiumActive || transactionPending} onClick={() => {
             setSelected(service.label); setOpen(false); setError(''); setLaunched(false);
             setPhone(''); setAmount(''); setServiceStatus('idle');
             autoStarted.current = '';
             setCode(codeFor(network));
           }}><service.icon size={19} aria-hidden="true" /><span>{service.label}</span></button>)}
+        {!premiumActive && <p className="account-hint">Pay for Premium to unlock these services.</p>}
         {transactionPending && <p className="account-hint">Finish the current transaction first.</p>}
       </nav>}
     </div>
@@ -129,7 +132,7 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
         </div>
         <p className="account-hint">{automatic ? 'The app enters the MTN steps automatically. Enter your PIN on the phone when prompted.' : `Open your agent USSD menu and choose ${selected}. Follow the carrier prompts.`}</p>
         <form ref={form} className="account-form" onSubmit={async event => {
-          event.preventDefault(); if (busy || transactionPending) return;
+          event.preventDefault(); if (!premiumActive || busy || transactionPending) return;
           setBusy(true); setError(''); setLaunched(false);
           try {
             if (automatic && action) {
@@ -183,7 +186,7 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
           <p className="account-hint">The app uses your saved agent SIM choice, or asks you to choose it the first time.</p>
           {error && <p role="alert" className="account-error">{error}</p>}
           {launched && <p role="status" className="account-hint">{automatic ? USSD_STATUS_MESSAGES[serviceStatus] : `Agent menu opened. Complete ${selected} in the carrier prompt.`}</p>}
-          <button type="submit" className="account-primary" disabled={busy || transactionPending || launched || !UssdService.isAndroid()}>
+          <button type="submit" className="account-primary" disabled={!premiumActive || busy || transactionPending || launched || !UssdService.isAndroid()}>
             {busy ? 'Starting…' : launched ? 'Service started' : automatic ? `Start ${selected}` : 'Open agent USSD menu'}
           </button>
           {!UssdService.isAndroid() && <p className="account-hint">Open this service in the installed Android app.</p>}

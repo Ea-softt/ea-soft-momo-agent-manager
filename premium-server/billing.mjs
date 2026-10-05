@@ -15,10 +15,11 @@ export function verifyWebhook(body, signature, secret) {
   return timingSafeEqual(expected, Buffer.from(signature, 'hex'));
 }
 export function accessFor(account, now, price) {
-  const expiresAt = Math.max(account.trial_end, account.paid_until);
+  // Historical trial dates are retained for compatibility, never added to paid access.
+  const expiresAt = account.paid_until || account.created_at;
   const remaining = Math.max(0, expiresAt - now);
   return { phone: account.phone, serverNow: now, expiresAt, trialEndsAt: account.trial_end,
-    active: remaining > 0, plan: account.paid_until > account.trial_end ? 'PREMIUM' : 'TRIAL',
+    active: remaining > 0, plan: account.paid_until > 0 ? 'PREMIUM' : 'TRIAL',
     reminder: remaining > 0 && remaining <= 5 * DAY, pricePesewas: price, currency: 'GHS', periodDays: 30 };
 }
 
@@ -48,7 +49,27 @@ export class BillingStore {
         token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), device_hash TEXT NOT NULL,
         reference TEXT NOT NULL UNIQUE REFERENCES payments(reference), email TEXT NOT NULL,
         expires_at INTEGER NOT NULL, completed_at INTEGER);
+      CREATE TABLE IF NOT EXISTS billing_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS hosted_pages (reference TEXT PRIMARY KEY REFERENCES payments(reference), slug TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS purchase_sessions (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
+        device_hash TEXT NOT NULL, reference TEXT NOT NULL UNIQUE REFERENCES payments(reference), expires_at INTEGER NOT NULL);
     `);
+    this.removeTrialBonus();
+  }
+  removeTrialBonus() {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const name = 'paid-months-without-trial-v1';
+      if (!this.db.prepare('SELECT name FROM billing_migrations WHERE name=?').get(name)) {
+        const paid = this.db.prepare("SELECT account_id, credited_at FROM payments WHERE status='success' AND credited_at IS NOT NULL ORDER BY credited_at, reference").all();
+        const ends = new Map();
+        for (const payment of paid) ends.set(payment.account_id, Math.max(payment.credited_at, ends.get(payment.account_id) || 0) + MONTH);
+        const update = this.db.prepare('UPDATE accounts SET paid_until=? WHERE id=?');
+        for (const [id, end] of ends) update.run(end, id);
+        this.db.prepare('INSERT INTO billing_migrations VALUES (?,?)').run(name, this.clock());
+      }
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
   close() { this.db.close(); }
   account(id) { return this.db.prepare('SELECT * FROM accounts WHERE id=?').get(id); }
@@ -108,7 +129,7 @@ export class BillingStore {
     const id = randomUUID(), now = this.clock();
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const trialEnd = this.claimDevice(deviceHash, now + MONTH);
+      const trialEnd = this.claimDevice(deviceHash, now);
       this.db.prepare('INSERT INTO accounts VALUES (?,?,?,?,?,?,?,0)').run(id, phone, email, salt, hash, now, trialEnd);
       this.db.prepare('INSERT INTO account_devices VALUES (?,?)').run(id, deviceHash);
       this.db.exec('COMMIT');
@@ -129,7 +150,36 @@ export class BillingStore {
     if (deviceId !== undefined) this.bindDevice(account.id, deviceId);
     return this.session(account.id, deviceId !== undefined);
   }
-  async checkout(id, callbackUrl, receiptEmail, recovery = false) {
+  async startPurchase({ phone, deviceId }, callbackUrl) {
+    if (!/^0[0-9]{9}$/.test(phone || '')) throw new BillingError('Enter a valid agent contact number.');
+    const deviceHash = this.deviceHash(deviceId);
+    let account = this.db.prepare('SELECT * FROM accounts WHERE phone=?').get(phone);
+    if (!account) {
+      try { await this.register({ phone, deviceId, password: randomBytes(32).toString('base64url') }); }
+      catch (error) { if (error.status !== 409) throw error; }
+      account = this.db.prepare('SELECT * FROM accounts WHERE phone=?').get(phone);
+      if (!account) throw new BillingError('Could not prepare payment.', 503);
+    }
+    const checkout = await this.checkout(account.id, callbackUrl, undefined, false, true);
+    const purchaseToken = randomBytes(32).toString('base64url');
+    this.db.prepare('INSERT INTO purchase_sessions VALUES (?,?,?,?,?)')
+      .run(hashToken(purchaseToken), account.id, deviceHash, checkout.reference, this.clock() + DAY);
+    return { ...checkout, purchaseToken };
+  }
+  async verifyPurchase({ phone, deviceId, purchaseToken }) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(purchaseToken || '')) throw new BillingError('Invalid payment session.', 403);
+    const proof = this.db.prepare('SELECT * FROM purchase_sessions WHERE token_hash=?').get(hashToken(purchaseToken));
+    if (!proof || proof.device_hash !== this.deviceHash(deviceId) || this.account(proof.account_id).phone !== phone)
+      throw new BillingError('Payment does not belong to this phone.', 403);
+    if (proof.expires_at <= this.clock()) throw new BillingError('Payment session expired. Start payment again.', 410);
+    const order = this.db.prepare('SELECT * FROM payments WHERE reference=?').get(proof.reference);
+    if (order.credited_at == null) await this.verifyOrder(order);
+    if (this.db.prepare('SELECT credited_at FROM payments WHERE reference=?').get(proof.reference).credited_at == null)
+      return { paid: false };
+    this.bindDevice(proof.account_id, deviceId);
+    return { paid: true, ...this.session(proof.account_id, true) };
+  }
+  async checkout(id, callbackUrl, receiptEmail, recovery = false, direct = false) {
     const account = this.account(id), reference = `MAM-${randomBytes(18).toString('hex')}`;
     if (receiptEmail !== undefined) {
       if (typeof receiptEmail !== 'string' || receiptEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(receiptEmail)) throw new BillingError('Enter a valid payment receipt email.');
@@ -141,10 +191,20 @@ export class BillingStore {
       }
       account.email = clean;
     }
-    if (account.email.startsWith('phone:')) throw new BillingError('Enter your email for the Paystack payment receipt.', 428);
+    if (account.email.startsWith('phone:') && !direct) throw new BillingError('Enter your email for the Paystack payment receipt.', 428);
     this.db.prepare('INSERT INTO payments(reference,account_id,amount,currency,created_at) VALUES (?,?,?,?,?)')
       .run(reference, id, this.price, 'GHS', this.clock());
     try {
+      if (account.email.startsWith('phone:') && direct) {
+        const slug = reference.toLowerCase();
+        const page = await this.paystack('/page', { name: 'MoMo Agent Manager Premium',
+          description: 'GH₵5.50 for 30 days of Premium access', amount: this.price, currency: 'GHS',
+          fixed_amount: true, slug, type: 'payment', redirect_url: callbackUrl,
+          metadata: { account_id: id, order_reference: reference, purpose: 'premium_30_days' } });
+        if (page.slug !== slug) throw new Error('Invalid payment page');
+        this.db.prepare('INSERT INTO hosted_pages VALUES (?,?)').run(reference, slug);
+        return { reference, url: `https://paystack.com/pay/${slug}` };
+      }
       const result = await this.paystack('/transaction/initialize', {
         email: account.email, amount: this.price, currency: 'GHS', reference,
         callback_url: callbackUrl, channels: ['mobile_money', 'card'], metadata: { account_id: id, purpose: recovery ? 'premium_recovery' : 'premium_30_days' }
@@ -216,11 +276,13 @@ export class BillingStore {
       if (!order) throw new BillingError('Unknown payment reference.', 404);
       if (order.credited_at != null) { this.db.exec('COMMIT'); return false; }
       if (payment.status !== 'success') { this.db.exec('COMMIT'); return false; }
-      if (payment.reference !== reference || payment.amount !== order.amount || payment.currency !== order.currency ||
+      const page = this.db.prepare('SELECT reference FROM hosted_pages WHERE reference=?').get(reference);
+      const referenceMatches = page ? payment.metadata?.order_reference === reference : payment.reference === reference;
+      if (!referenceMatches || payment.amount !== order.amount || payment.currency !== order.currency ||
           !payment.id || String(payment.metadata?.account_id) !== order.account_id)
         throw new BillingError('Payment details do not match this Premium order.', 422);
       const account = this.account(order.account_id), now = this.clock();
-      const end = Math.max(now, account.trial_end, account.paid_until) + MONTH;
+      const end = Math.max(now, account.paid_until) + MONTH;
       this.db.prepare("UPDATE payments SET status='success', transaction_id=?, credited_at=? WHERE reference=?")
         .run(String(payment.id), now, reference);
       this.db.prepare('UPDATE accounts SET paid_until=? WHERE id=?').run(end, order.account_id);
@@ -228,7 +290,16 @@ export class BillingStore {
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
   async verify(reference, id) {
-    const order = this.db.prepare('SELECT * FROM payments WHERE reference=?').get(reference);
+    let order = this.db.prepare('SELECT * FROM payments WHERE reference=?').get(reference);
+    if (!order) {
+      const payment = await this.paystack(`/transaction/verify/${encodeURIComponent(reference)}`);
+      if (!payment || payment.reference !== reference) throw new BillingError('Unknown payment reference.', 404);
+      const orderReference = payment?.metadata?.order_reference;
+      order = this.db.prepare('SELECT * FROM payments WHERE reference=?').get(orderReference || '');
+      if (!order || (id && order.account_id !== id) || !this.db.prepare('SELECT reference FROM hosted_pages WHERE reference=?').get(order.reference)) throw new BillingError('Unknown payment reference.', 404);
+      this.credit(order.reference, payment);
+      return this.access(order.account_id);
+    }
     if (!order || (id && order.account_id !== id)) throw new BillingError('Unknown payment reference.', 404);
     if (order.credited_at == null) {
       const result = await this.paystack(`/transaction/verify/${encodeURIComponent(reference)}`);
@@ -237,9 +308,16 @@ export class BillingStore {
     return this.access(order.account_id);
   }
   async verifyPending(id) {
-    const orders = this.db.prepare("SELECT reference FROM payments WHERE account_id=? AND credited_at IS NULL AND status='pending' ORDER BY created_at DESC LIMIT 5").all(id);
+    const orders = this.db.prepare("SELECT * FROM payments WHERE account_id=? AND credited_at IS NULL AND status='pending' ORDER BY created_at DESC LIMIT 5").all(id);
     // Webhooks normally credit immediately; this recovers a missed webhook or a closed browser.
-    for (const order of orders) await this.verify(order.reference, id);
+    for (const order of orders) await this.verifyOrder(order);
     return this.access(id);
+  }
+  async verifyOrder(order) {
+      if (this.db.prepare('SELECT reference FROM hosted_pages WHERE reference=?').get(order.reference)) {
+        const transactions = await this.paystack(`/transaction?status=success&perPage=50&from=${encodeURIComponent(new Date(order.created_at).toISOString())}`);
+        const payment = Array.isArray(transactions) ? transactions.find(value => value.metadata?.order_reference === order.reference) : null;
+        if (payment) await this.verify(payment.reference, order.account_id);
+      } else await this.verify(order.reference, order.account_id);
   }
 }

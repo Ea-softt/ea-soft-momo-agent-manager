@@ -33,8 +33,10 @@ import { Home, History, ClipboardCheck, Settings, Sun, Moon } from 'lucide-react
 import { AgentProfileForm } from './components/AgentProfileForm';
 import { SecuritySettings } from './components/SecuritySettings';
 import { AgentServicesMenu } from './components/AgentServicesMenu';
+import { usePremiumActive } from './services/PremiumContext';
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
+  const premiumActive = usePremiumActive();
   const [tab, setTab] = useState<'home' | 'transactions' | 'closing' | 'settings'>('home');
   const [balance, setBalance] = useState<Balance>(db.getBalance());
   const [settings, setSettings] = useState<AppSettings>(db.getSettings());
@@ -52,6 +54,13 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
   // Cash In / Cash Out Modal State
   const [activeAction, setActiveAction] = useState<CashTransactionType | null>(null);
+  useEffect(() => {
+    if (!premiumActive) {
+      setTab('home');
+      setActiveAction(action => action === 'CASH_OUT' ? null : action);
+      setEditingTransaction(null); setRestoreModalData(null); setShowCustomDateModal(false);
+    }
+  }, [premiumActive]);
   const [editingTransaction, setEditingTransaction] = useState<MomoTransaction | null>(null);
   const [editedStatus, setEditedStatus] = useState<TransactionStatus>('SUCCESSFUL');
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -205,6 +214,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   // Handle Cash In / Cash Out Submit
   const handleInitiateTransaction = async (launchUssd: boolean) => {
     if (!activeAction || startingRef.current || checkingRef.current) return;
+    if (activeAction !== 'CASH_IN' && !premiumActive) return;
     const pesewas = ghcInputToPesewas(amountInput);
     if (pesewas <= 0) {
       showToast('❌ Please enter a valid amount greater than GH₵ 0.00');
@@ -269,6 +279,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   };
 
   const startFinancialService = async (action: 'PAY_TO_AGENT' | 'AIRTIME', network: 'MTN' | 'Telecel' | 'AT', phone: string, amount: string) => {
+    if (!premiumActive) throw new Error('Pay for Premium to use this service.');
     if (pendingConfirmation || startingRef.current || savingRef.current) throw new Error('Finish the current transaction first.');
     startingRef.current = true; setStartingUssd(true);
     try {
@@ -472,7 +483,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             >
               📥 CASH IN (Deposit)
             </button>
-            <button
+            <button disabled={!premiumActive}
               onClick={() => setActiveAction('CASH_OUT')}
               style={{
                 height: '70px',
@@ -563,25 +574,25 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
           {/* Filter Chips: Types */}
           <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
-            <button
+            <button disabled={!premiumActive}
               onClick={() => setTypeFilter(null)}
               style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border)', background: typeFilter === null ? '#0a2540' : 'var(--surface)', color: typeFilter === null ? '#fff' : 'var(--text)', cursor: 'pointer' }}
             >
               All Types
             </button>
-            <button
+            <button disabled={!premiumActive}
               onClick={() => setTypeFilter('CASH_IN')}
               style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border)', background: typeFilter === 'CASH_IN' ? '#1b5e20' : 'var(--surface)', color: typeFilter === 'CASH_IN' ? '#fff' : 'var(--text)', cursor: 'pointer' }}
             >
               Cash In
             </button>
-            <button
+            <button disabled={!premiumActive}
               onClick={() => setTypeFilter('CASH_OUT')}
               style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border)', background: typeFilter === 'CASH_OUT' ? '#d84315' : 'var(--surface)', color: typeFilter === 'CASH_OUT' ? '#fff' : 'var(--text)', cursor: 'pointer' }}
             >
               Cash Out
             </button>
-            {(['PAY_TO_AGENT', 'AIRTIME'] as const).map(type => <button key={type} onClick={() => setTypeFilter(type)}
+            {(['PAY_TO_AGENT', 'AIRTIME'] as const).map(type => <button disabled={!premiumActive} key={type} onClick={() => setTypeFilter(type)}
               style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border)', background: typeFilter === type ? '#0a2540' : 'var(--surface)', color: typeFilter === type ? '#fff' : 'var(--text)' }}>
               {type === 'PAY_TO_AGENT' ? 'Pay To Agent' : 'Airtime'}
             </button>)}
@@ -590,7 +601,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           {/* Filter Chips: Date Range */}
           <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
             {(['ALL_TIME', 'TODAY', 'YESTERDAY', 'LAST_7_DAYS', 'THIS_MONTH', 'CUSTOM'] as DateRangePreset[]).map(preset => (
-              <button
+              <button disabled={!premiumActive}
                 key={preset}
                 onClick={() => {
                   if (preset === 'CUSTOM') {
@@ -653,8 +664,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                       {tx.status}
                     </span>
                     <div style={{ display: 'flex', gap: '8px', marginTop: '10px', justifyContent: 'flex-end' }}>
-                      <button className="history-action" disabled={historyBusy} onClick={() => { setEditingTransaction(tx); setEditedStatus(tx.status); }}>Edit</button>
-                      <button className="history-action" disabled={historyBusy} style={{ color: 'var(--danger)' }} onClick={() => {
+                      <button className="history-action" disabled={!premiumActive || (historyBusy)} onClick={() => { setEditingTransaction(tx); setEditedStatus(tx.status); }}>Edit</button>
+                      <button className="history-action" disabled={!premiumActive || (historyBusy)} style={{ color: 'var(--danger)' }} onClick={() => {
                         if (window.confirm(`Delete ${tx.reference}? Its balance effect will be reversed. This changes your records only.`)) void changeHistory(tx.reference);
                       }}>Delete</button>
                     </div>
@@ -709,7 +720,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             />
           </div>
 
-          <button
+          <button disabled={!premiumActive}
             onClick={async () => {
               const cCash = countedCashText ? ghcInputToPesewas(countedCashText) : balance.cashPesewas;
               const cFloat = countedFloatText ? ghcInputToPesewas(countedFloatText) : balance.floatPesewas;
@@ -747,7 +758,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             </p>
 
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <button
+              <button disabled={!premiumActive}
                 onClick={handleExportBackup}
                 style={{ padding: '12px 18px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer' }}
               >
@@ -775,7 +786,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '6px' }}>🎨 Theme Appearance</h3>
             <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
               {(['LIGHT', 'DARK', 'SYSTEM'] as ThemeMode[]).map(mode => (
-                <button
+                <button disabled={!premiumActive}
                   key={mode}
                   onClick={() => { void saveTheme(mode); }}
                   style={{
@@ -796,7 +807,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           </div>
 
           {/* Reset All Data */}
-          <button
+          <button disabled={!premiumActive}
             onClick={async () => {
               if (window.confirm('Are you sure you want to reset all your records? Export a backup first.')) {
                 try { await db.resetAllData(); }
@@ -822,8 +833,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             <label>Status<select autoFocus value={editedStatus} disabled={historyBusy} onChange={event => setEditedStatus(event.target.value as TransactionStatus)}>
               {(['SUCCESSFUL', 'FAILED', 'CANCELLED', 'REVERSED'] as const).map(status => <option key={status} value={status}>{status}</option>)}
             </select></label>
-            <button className="account-primary" disabled={historyBusy}>{historyBusy ? 'Saving…' : 'Save changes'}</button>
-            <button type="button" className="account-secondary" disabled={historyBusy} onClick={() => setEditingTransaction(null)}>Cancel</button>
+            <button className="account-primary" disabled={!premiumActive || (historyBusy)}>{historyBusy ? 'Saving…' : 'Save changes'}</button>
+            <button type="button" className="account-secondary" disabled={!premiumActive || (historyBusy)} onClick={() => setEditingTransaction(null)}>Cancel</button>
           </form>
         </section>
       </div>}
@@ -929,14 +940,14 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           { id: 'closing', label: 'Closing', icon: ClipboardCheck },
           { id: 'settings', label: 'Settings', icon: Settings }
         ] as const).map(item => (
-          <button key={item.id} type="button" className="menu-item"
+          <button disabled={!premiumActive} key={item.id} type="button" className="menu-item"
             aria-current={tab === item.id ? 'page' : undefined}
             onClick={() => setTab(item.id)}>
             <item.icon size={22} aria-hidden="true" />
             <span>{item.label}</span>
           </button>
         ))}
-        <button type="button" className="menu-item"
+        <button disabled={!premiumActive} type="button" className="menu-item"
           aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
           onClick={() => void saveTheme(isDark ? 'LIGHT' : 'DARK')}>
           {isDark ? <Sun size={22} aria-hidden="true" /> : <Moon size={22} aria-hidden="true" />}
@@ -1019,13 +1030,13 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             </div>
 
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button
+              <button disabled={!premiumActive}
                 onClick={handleConfirmRestore}
                 style={{ flex: 1, padding: '12px', background: restoreMode === 'OVERWRITE' ? '#c62828' : '#0a2540', color: '#fff', border: 'none', borderRadius: '10px', fontWeight: 'bold', cursor: 'pointer' }}
               >
                 Confirm Restore
               </button>
-              <button
+              <button disabled={!premiumActive}
                 onClick={() => setRestoreModalData(null)}
                 style={{ flex: 1, padding: '12px', background: 'var(--neutral)', border: 'none', borderRadius: '10px', cursor: 'pointer' }}
               >
@@ -1060,7 +1071,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               />
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button
+              <button disabled={!premiumActive}
                 onClick={() => {
                   setDatePreset('CUSTOM');
                   setShowCustomDateModal(false);
@@ -1069,7 +1080,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               >
                 Apply
               </button>
-              <button
+              <button disabled={!premiumActive}
                 onClick={() => setShowCustomDateModal(false)}
                 style={{ flex: 1, padding: '10px', background: 'var(--neutral)', border: 'none', borderRadius: '8px', cursor: 'pointer' }}
               >

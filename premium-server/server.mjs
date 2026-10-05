@@ -45,7 +45,7 @@ export function createBillingServer(config) {
       const now = Date.now(), ip = req.socket.remoteAddress || 'unknown';
       // Limit all requests and expensive password work; never log bodies, tokens or passwords.
       if (limits.size > 10_000) for (const [key, value] of limits) if (value.until <= now) limits.delete(key);
-      const authWork = path.startsWith('/auth/') || path === '/recovery/start' || path === '/recovery/complete';
+      const authWork = path.startsWith('/auth/') || path === '/purchase/start' || path === '/recovery/start' || path === '/recovery/complete';
       const key = `${ip}:${authWork ? 'auth' : 'api'}`;
       const limit = limits.get(key);
       const bucket = limit && limit.until > now ? limit : { count: 0, until: now + 60_000 };
@@ -67,6 +67,11 @@ export function createBillingServer(config) {
         send(200, { received: true }); return;
       }
       if (path === '/payment/return' && req.method === 'GET') {
+        const reference = new URL(req.url, publicUrl).searchParams.get('reference');
+        if (reference) {
+          try { await store.verify(reference); }
+          catch (error) { if (![404, 422].includes(error.status)) throw error; }
+        }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
           'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
         res.end('<!doctype html><html><meta name="viewport" content="width=device-width"><title>MoMo Agent Manager Premium</title><body style="font-family:sans-serif;padding:32px"><h1>Return to MoMo Agent Manager</h1><p>Your payment will be checked securely in the app. You can close this browser.</p></body></html>'); return;
@@ -74,6 +79,16 @@ export function createBillingServer(config) {
       const body = raw.length ? JSON.parse(raw.toString('utf8')) : {};
       if (path === '/health' && req.method === 'GET') {
         send(200, { service: 'mom-manager', status: 'ok' }); return;
+      }
+      if (path === '/purchase/start' && req.method === 'POST') {
+        if (passwordWork >= 4) throw new BillingError('Payment service is busy. Try again shortly.', 503);
+        passwordWork++;
+        try { send(200, await store.startPurchase(body, new URL('payment/return', publicUrl).href)); }
+        finally { passwordWork--; }
+        return;
+      }
+      if (path === '/purchase/verify' && req.method === 'POST') {
+        send(200, await store.verifyPurchase(body)); return;
       }
       if (path.startsWith('/recovery/') && req.method === 'POST') {
         if (path === '/recovery/start') {
@@ -108,7 +123,7 @@ export function createBillingServer(config) {
       const id = store.authenticate((req.headers.authorization || '').replace(/^Bearer /, ''));
       if (path === '/access' && req.method === 'GET') send(200, store.access(id));
       else if (path === '/device/bind' && req.method === 'POST') send(200, store.bindDevice(id, body.deviceId));
-      else if (path === '/payments/initialize' && req.method === 'POST') send(200, await store.checkout(id, new URL('payment/return', publicUrl).href, body.email));
+      else if (path === '/payments/initialize' && req.method === 'POST') send(200, await store.checkout(id, new URL('payment/return', publicUrl).href, body.email, false, body.direct === true));
       else if (path === '/payments/verify' && req.method === 'POST') send(200, body.reference ? await store.verify(body.reference, id) : await store.verifyPending(id));
       else throw new BillingError('Not found.', 404);
     } catch (error) {

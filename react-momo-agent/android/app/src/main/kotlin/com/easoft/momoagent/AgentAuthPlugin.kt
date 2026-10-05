@@ -199,7 +199,8 @@ class AgentAuthPlugin : Plugin() {
         try {
             AgentAuthSession.requireUnlocked()
             val uri = Uri.parse(call.getString("url") ?: "")
-            require(uri.scheme == "https" && uri.host == "checkout.paystack.com") { "Invalid payment address" }
+            require(uri.scheme == "https" && (uri.host == "checkout.paystack.com" ||
+                (uri.host == "paystack.com" && uri.path?.startsWith("/pay/") == true))) { "Invalid payment address" }
             activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
             call.resolve()
         } catch (e: Exception) { call.reject(e.message ?: "Could not open the payment browser", e) }
