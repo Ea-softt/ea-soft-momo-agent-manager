@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { premiumServerUrl } from './PremiumService';
 import type { AuthStatus } from './AuthService';
 import { networkRequest } from './networkRequest';
+import { isPaymentCapability } from './paymentCapability';
 
 interface RecoveryNative {
   startPaidRecovery(options: { server: string; phone: string; email: string }): Promise<PendingRecovery>;
@@ -28,14 +29,14 @@ export const RecoveryService = {
   saved(phone: string): PendingRecovery | null {
     try {
       const value = JSON.parse(localStorage.getItem(key) || 'null');
-      if (!value || (phone && value.phone !== phone) || !/^0[0-9]{9}$/.test(value.phone) || !/^[A-Za-z0-9_-]{43}$/.test(value.recoveryToken)) return null;
+      if (!value || (phone && value.phone !== phone) || !/^0[0-9]{9}$/.test(value.phone) || !isPaymentCapability(value.recoveryToken)) return null;
       return value;
     } catch { return null; }
   },
   async start(phone: string, email: string) {
     await deviceId();
     const value = await native.startPaidRecovery({ server: premiumServerUrl, phone, email });
-    if (value.phone !== phone || !/^[A-Za-z0-9_-]{43}$/.test(value.recoveryToken) || value.pricePesewas !== 550) throw new Error('Invalid recovery checkout.');
+    if (value.phone !== phone || !isPaymentCapability(value.recoveryToken) || value.pricePesewas !== 550) throw new Error('Invalid recovery checkout.');
     const url = new URL(value.url);
     if (url.protocol !== 'https:' || url.hostname !== 'checkout.paystack.com') throw new Error('Invalid recovery payment address.');
     // Retain only the opaque, short-lived payment proof; never retain a password.

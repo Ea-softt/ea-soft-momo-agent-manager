@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.os.SystemClock
 import android.provider.Settings
 import org.json.JSONObject
+import org.json.JSONArray
 
 /** Separate from financial backups/reset: a restored cashbook cannot renew Premium. */
 class PremiumDatabase(private val appContext: Context) : SQLiteOpenHelper(appContext, "agent_premium.sqlite", null, 2) {
@@ -55,13 +56,41 @@ class PremiumDatabase(private val appContext: Context) : SQLiteOpenHelper(appCon
         check(db.insertWithOnConflict("premium_access", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Could not save Premium access" }
     }
     private fun boot() = Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
-    @Synchronized fun save(phone: String, access: JSONObject) {
+    @Synchronized fun hasPayment(phone: String, reference: String): Boolean =
+        readableDatabase.rawQuery("SELECT payload FROM premium_access WHERE phone=?", arrayOf(phone)).use { row ->
+            if (!row.moveToFirst()) false else {
+                val payments = PremiumCrypto.open(phone, row.getString(0)).optJSONArray("payments") ?: JSONArray()
+                (0 until payments.length()).any { payments.getString(it) == reference }
+            }
+        }
+    @Synchronized fun applyPayment(phone: String, access: JSONObject): JSONObject {
         require(access.getString("phone") == phone) { "Premium account does not match this agent" }
         require(access.getString("currency") == "GHS" && access.getInt("periodDays") == 30) { "Invalid Premium access" }
         val trusted = access.getLong("serverNow")
         require(trusted > 0 && access.getLong("expiresAt") > 0 && access.getInt("pricePesewas") > 0) { "Invalid Premium dates" }
-        write(writableDatabase, phone, JSONObject().put("access", access).put("trusted", trusted)
-            .put("wall", System.currentTimeMillis()).put("elapsed", SystemClock.elapsedRealtime()).put("boot", boot()))
+        val reference = access.optString("paymentReference")
+        require(access.getString("plan") == "PREMIUM" && Regex("MAM-[a-f0-9]{36}").matches(reference)) { "A new verified payment is required" }
+        val current = load(phone)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val payments = db.rawQuery("SELECT payload FROM premium_access WHERE phone=?", arrayOf(phone)).use { row ->
+                if (row.moveToFirst()) PremiumCrypto.open(phone, row.getString(0)).optJSONArray("payments") ?: JSONArray() else JSONArray()
+            }
+            if ((0 until payments.length()).any { payments.getString(it) == reference }) {
+                db.setTransactionSuccessful()
+                return current ?: error("Could not read the paid balance")
+            }
+            val now = maxOf(trusted, current?.getLong("serverNow") ?: 0)
+            val end = PremiumPaymentPolicy.renewedExpiry(current?.getLong("expiresAt") ?: 0, access.getLong("expiresAt"))
+            val renewed = JSONObject(access.toString()).put("serverNow", now).put("expiresAt", end)
+                .put("active", end > now).put("reminder", end - now in 1..(5L * 86_400_000))
+            payments.put(reference)
+            write(db, phone, JSONObject().put("access", renewed).put("payments", payments).put("trusted", now)
+                .put("wall", System.currentTimeMillis()).put("elapsed", SystemClock.elapsedRealtime()).put("boot", boot()))
+            db.setTransactionSuccessful()
+            return renewed
+        } finally { db.endTransaction() }
     }
     @Synchronized fun load(phone: String): JSONObject? {
         val db = writableDatabase

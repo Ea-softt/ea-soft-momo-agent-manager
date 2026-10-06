@@ -5,7 +5,6 @@ import { createBillingServer } from './server.mjs';
 export const server = createBillingServer({
   publicUrl: process.env.PUBLIC_URL,
   secret: process.env.PAYSTACK_SECRET_KEY,
-  databasePath: process.env.DATABASE_PATH || './data/premium.sqlite',
   price: Number(process.env.MONTHLY_PRICE_PESEWAS || 550),
   origins: (process.env.ALLOWED_ORIGINS || 'https://localhost').split(',').map(value => value.trim())
 });

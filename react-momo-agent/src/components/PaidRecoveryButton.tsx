@@ -29,7 +29,7 @@ export function PaidRecoveryButton({ phone, disabled, onRecovered }: {
     {open && <div className="paid-recovery-overlay">
       <section className="account-card agent-service-dialog" role="dialog" aria-modal="true" aria-labelledby="paid-recovery-title">
         <h2 id="paid-recovery-title">Repay & recover access</h2>
-        <p className="account-hint">Pay GH₵5.50 for another 30 days, then choose a new app password. Use the phone already activated for your account. Your records are kept.</p>
+        <p className="account-hint">Pay GH₵5.50 for another 30 days, then choose a new app password on this phone. Use your saved sign-in number. Your records are kept.</p>
         {!pending ? <form className="account-form" onSubmit={event => { event.preventDefault(); void run(async () => {
           const normalized = normalizeCustomerNumber(number); if (!normalized) throw new Error('Enter your 10-digit sign-in number.');
           setPending(await RecoveryService.start(normalized, email.trim()));

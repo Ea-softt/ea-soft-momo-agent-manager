@@ -31,6 +31,10 @@ trial access. The top menu opens with its services disabled until payment. Inter
 is required only for payment. New members and reinstalled apps must make a new
 verified payment; billing sign-in alone never saves or unlocks old paid access.
 Verified paid expiry is saved for offline use. Existing records and balances are retained.
+Premium days belong only to this installation. Uninstalling or clearing app data
+starts Premium at zero, even when signing in with the same phone number. The server
+only opens and verifies payments; receipts stay in Paystack. A new verified purchase
+adds 30 days; early renewals keep unused local days and each receipt counts once.
 The payment button opens Paystack directly with no in-app activation, billing login,
 or receipt email screen. When no email is saved, Paystack's hosted payment page
 collects payment details; server verification unlocks access when the agent returns.

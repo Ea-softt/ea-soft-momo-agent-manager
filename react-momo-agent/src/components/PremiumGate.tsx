@@ -2,6 +2,7 @@
 import { PremiumService, premiumConfigured, premiumRemaining, PremiumError, type PremiumAccess } from '../services/PremiumService';
 import { PremiumContext } from '../services/PremiumContext';
 import { hasPaidAccess } from '../services/premiumAccess';
+import { isPurchaseSession } from '../services/paymentCapability';
 
 const DAY = 86_400_000;
 interface PendingPurchase { purchaseToken: string; url: string }
@@ -12,7 +13,7 @@ export function PremiumGate({ phone, children }: {
   const [pending, setPending] = useState<PendingPurchase | null>(() => {
     try {
       const value = JSON.parse(localStorage.getItem(pendingKey) || 'null');
-      return value && /^[A-Za-z0-9_-]{43}$/.test(value.purchaseToken) && typeof value.url === 'string' ? value : null;
+      return value && isPurchaseSession(value.purchaseToken) && typeof value.url === 'string' ? value : null;
     } catch { return null; }
   });
   const [access, setAccess] = useState<PremiumAccess | null>(null);
@@ -30,9 +31,8 @@ export function PremiumGate({ phone, children }: {
   };
   const readLocal = async () => {
     try {
-      await PremiumService.restore(phone);
       const cached = await PremiumService.offlineAccess(phone);
-      if (cached && PremiumService.isDeviceBound()) await apply(cached);
+      if (cached) await apply(cached);
     } catch { /* Missing access keeps services locked; payment remains available. */ }
   };
   const verify = async () => {
@@ -46,7 +46,7 @@ export function PremiumGate({ phone, children }: {
         if (mounted.current) { setPending(null); setChecking(false); setError(''); }
       }
     } catch (cause) {
-      if (cause instanceof PremiumError && cause.status === 410) {
+      if (cause instanceof PremiumError && [403, 410].includes(cause.status)) {
         localStorage.removeItem(pendingKey);
         if (mounted.current) { setPending(null); setChecking(false); }
       }
@@ -96,7 +96,7 @@ export function PremiumGate({ phone, children }: {
   return <PremiumContext.Provider value={active}>
     <div className="premium-content">
       <div className={`premium-banner ${!active || remaining <= 5 * DAY ? 'premium-reminder' : ''}`}>
-        <span>{active ? `Premium: ${Math.ceil(remaining / DAY)} days left` : 'Cash In (Deposit) is available.'}</span>
+        <span>{active ? `Premium: ${Math.ceil(remaining / DAY)} days left` : 'Premium: 0 days. Cash In (Deposit) is available.'}</span>
         <button disabled={busy} onClick={() => void pay()}>{busy ? 'Opening Paystack...' : `${active ? 'Renew' : 'Pay'} ${price}`}</button>
         {pending && <button disabled={busy} onClick={() => { setChecking(true); void verify(); }}>Check payment</button>}
         {checking && <span role="status">Checking payment...</span>}

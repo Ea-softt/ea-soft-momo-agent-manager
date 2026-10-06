@@ -9,6 +9,8 @@ export interface PremiumAccess {
   pricePesewas: number;
   currency: 'GHS';
   periodDays: number;
+  /** A single verified receipt, never an account-wide server balance. */
+  paymentReference?: string;
 }
 export function premiumRemaining(access: PremiumAccess, checkedAt: number, monotonicNow: number): number {
   return Math.max(0, access.expiresAt - access.serverNow - Math.max(0, monotonicNow - checkedAt));

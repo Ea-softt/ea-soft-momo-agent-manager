@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node --env-file=.env start.mjs",
     "test": "node --test billing.test.mjs",
-    "check:paystack": "node --env-file=.env check-paystack.mjs"
+    "check:paystack": "node --env-file=.env check-paystack.mjs",
+    "remove:legacy-storage": "node --env-file=.env remove-legacy-storage.mjs"
   }
 }

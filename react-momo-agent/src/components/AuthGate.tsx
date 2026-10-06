@@ -117,6 +117,7 @@ export function AuthGate() {
                 value={confirmation} disabled={busy} onChange={event => setConfirmation(event.target.value)} />
             </label>
             <p className="account-hint">Use at least 8 characters. This is your app password; keep your MoMo PIN for the carrier prompt.</p>
+            <p className="account-hint">Premium starts at 0 days after reinstalling. Purchase Premium to add 30 days on this installation.</p>
           </>}
           <button type="submit" className="account-primary" disabled={busy}>{busy ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}</button>
         </form>}
