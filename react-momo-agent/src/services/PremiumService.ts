@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { validateAccess, isNewPaidPeriod, type PremiumAccess } from './premiumAccess';
 import { OfflinePremium } from './offlinePremium';
+import { networkRequest } from './networkRequest';
 export { premiumRemaining } from './premiumAccess';
 export type { PremiumAccess } from './premiumAccess';
 interface PremiumNative {
@@ -34,7 +35,7 @@ export class PremiumError extends Error {
 }
 async function request<T>(path: string, body?: object): Promise<T> {
   if (!server || new URL(server).protocol !== 'https:') throw new Error('Premium requires a secure billing server.');
-  const response = await fetch(`${server}${path}`, {
+  const response = await networkRequest(`${server}${path}`, {
     method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(20_000), cache: 'no-store',
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {})

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Fingerprint, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 import App from '../App';
 import { PremiumGate } from './PremiumGate';
-import type { ActivationCredential } from '../services/premiumActivation';
+import { PaidRecoveryButton } from './PaidRecoveryButton';
 import { AuthService } from '../services/AuthService';
 import type { AuthStatus } from '../services/AuthService';
 import { db } from '../database/database';
@@ -120,6 +120,7 @@ export function AuthGate() {
           </>}
           <button type="submit" className="account-primary" disabled={busy}>{busy ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}</button>
         </form>}
+        {status?.configured && <PaidRecoveryButton phone={status.phone} disabled={busy} onRecovered={openRecords} />}
         {status?.configured && status.biometricEnabled && <button type="button" className="account-secondary biometric-button"
           disabled={busy || !status.biometricAvailable} onClick={() => void signIn(true)}>
           <Fingerprint size={24} aria-hidden="true" /> Sign in with fingerprint

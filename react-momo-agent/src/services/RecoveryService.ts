@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { premiumServerUrl } from './PremiumService';
 import type { AuthStatus } from './AuthService';
+import { networkRequest } from './networkRequest';
 
 interface RecoveryNative {
   startPaidRecovery(options: { server: string; phone: string; email: string }): Promise<PendingRecovery>;
@@ -13,7 +14,7 @@ export interface PendingRecovery { phone: string; recoveryToken: string; url: st
 const key = 'momo_paid_password_recovery';
 async function request<T>(path: string, body: object): Promise<T> {
   if (!premiumServerUrl || new URL(premiumServerUrl).protocol !== 'https:') throw new Error('Recovery needs the configured secure billing server.');
-  const result = await fetch(`${premiumServerUrl}${path}`, { method: 'POST', signal: AbortSignal.timeout(25_000), cache: 'no-store',
+  const result = await networkRequest(`${premiumServerUrl}${path}`, { method: 'POST', signal: AbortSignal.timeout(25_000), cache: 'no-store',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const value = await result.json();
   if (!result.ok) throw new Error(value.error || 'Could not recover access.');
