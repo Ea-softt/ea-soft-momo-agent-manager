@@ -63,7 +63,7 @@ using the saved MTN SIM and leaving PIN/final authorization to the agent:
 
 | Service | USSD route |
 | --- | --- |
-| Pay To Agent | `*171#` → 2 → 1 → 1 → number → repeat number → amount → last four phone digits as reference → manual PIN |
+| Pay To Agent | `*171#` → 1 → 1 → number → repeat number → amount → last four phone digits as reference → manual PIN |
 | Airtime | `*171*22*amount*number#` → manual PIN |
 | Balance | `*171#` → 7 → 1 → manual PIN |
 | Cash In Commission | `*171#` → 7 → 2 → 3 → manual PIN |

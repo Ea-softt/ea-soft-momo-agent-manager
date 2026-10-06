@@ -7,11 +7,11 @@ class AgentServicePlanTest {
     @Test fun paymentToAgentUsesCorrectedMenusAndRepeatsNumberBeforeAmountAndLastFourReference() {
         val plan = AgentServicePlan.build("PAY_TO_AGENT", "0241230007", "25.50")
         assertEquals("*171#", plan.code)
-        assertEquals(listOf("2", "1", "1", "0241230007", "0241230007", "25.50", "0007"), plan.steps.map { it.reply })
-        assertTrue(plan.steps[4].confirmPhone)
-        assertEquals("{{phoneConfirm}}", plan.steps[4].replyKind)
+        assertEquals(listOf("1", "1", "0241230007", "0241230007", "25.50", "0007"), plan.steps.map { it.reply })
+        assertTrue(plan.steps[3].confirmPhone)
+        assertEquals("{{phoneConfirm}}", plan.steps[3].replyKind)
         assertEquals("{{reference}}", plan.steps.last().replyKind)
-        assertTrue(plan.steps.take(3).all { it.replyKind == "menu_option" })
+        assertTrue(plan.steps.take(2).all { it.replyKind == "menu_option" })
         assertFalse(plan.steps.any { it.prompt.contains("pin", ignoreCase = true) })
     }
     @Test fun airtimeShortcutContainsOnlyValidatedAmountAndRecipient() {

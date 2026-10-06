@@ -11,7 +11,7 @@ data class AgentServicePlan(val code: String, val steps: List<UssdStep>) {
                 require(Regex("[0-9]{1,9}(?:\\.[0-9]{1,2})?").matches(amount) && BigDecimal(amount) > BigDecimal.ZERO) { "Enter a valid amount with at most two decimal places" }
             }
             return when (action) {
-                "PAY_TO_AGENT" -> AgentServicePlan("*171#", listOf(option("2"), option("1"), option("1"),
+                "PAY_TO_AGENT" -> AgentServicePlan("*171#", listOf(option("1"), option("1"),
                     UssdStep("Mobile number", phone, replyKind = "{{phone}}"),
                     UssdStep("Re-enter number", phone, true, "{{phoneConfirm}}"),
                     UssdStep("Amount", amount, replyKind = "{{amount}}"),
