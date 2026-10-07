@@ -452,18 +452,16 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           <div style={{ background: '#0a2540', color: '#fff', padding: '20px', borderRadius: '18px' }}>
             <div className="home-balance-row">
               <div>
-                <p className="home-balance-label">TOTAL WORKING CAPITAL</p>
+                <p className="home-balance-label">TOTAL CAPITAL</p>
                 <h2 className="home-capital-amount">{pesewasToGhc(balance.cashPesewas + balance.floatPesewas)}</h2>
               </div>
               <div>
                 <p className="home-balance-label">PHYSICAL CASH</p>
                 <p className="home-balance-amount">{pesewasToGhc(balance.cashPesewas)}</p>
-                <span style={{ fontSize: '10px', opacity: 0.7 }}>+ Cash In | - Cash Out</span>
               </div>
               <div>
                 <p className="home-balance-label">MOMO FLOAT</p>
                 <p className="home-balance-amount">{pesewasToGhc(balance.floatPesewas)}</p>
-                <span style={{ fontSize: '10px', opacity: 0.7 }}>- Cash In | + Cash Out</span>
               </div>
             </div>
             <div className="home-transaction-fields">
