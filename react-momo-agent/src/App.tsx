@@ -448,20 +448,54 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       {/* TAB CONTENT: HOME */}
       {tab === 'home' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Dual Balance Cards */}
+          {/* Working capital and transaction fields */}
           <div style={{ background: '#0a2540', color: '#fff', padding: '20px', borderRadius: '18px' }}>
-            <p style={{ fontSize: '11px', letterSpacing: '1px', opacity: 0.8, fontWeight: 'bold' }}>TOTAL WORKING CAPITAL</p>
-            <h2 style={{ fontSize: '28px', color: '#e5a910', margin: '4px 0 16px 0' }}>{pesewasToGhc(balance.cashPesewas + balance.floatPesewas)}</h2>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              <div style={{ background: 'rgba(255,255,255,0.12)', padding: '14px', borderRadius: '12px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 'bold' }}>PHYSICAL CASH</span>
-                <p style={{ fontSize: '18px', fontWeight: 'bold', marginTop: '4px' }}>{pesewasToGhc(balance.cashPesewas)}</p>
+            <div className="home-balance-row">
+              <div>
+                <p className="home-balance-label">TOTAL WORKING CAPITAL</p>
+                <h2 className="home-capital-amount">{pesewasToGhc(balance.cashPesewas + balance.floatPesewas)}</h2>
+              </div>
+              <div>
+                <p className="home-balance-label">PHYSICAL CASH</p>
+                <p className="home-balance-amount">{pesewasToGhc(balance.cashPesewas)}</p>
                 <span style={{ fontSize: '10px', opacity: 0.7 }}>+ Cash In | - Cash Out</span>
               </div>
-              <div style={{ background: 'rgba(255,255,255,0.12)', padding: '14px', borderRadius: '12px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 'bold' }}>MOMO FLOAT</span>
-                <p style={{ fontSize: '18px', fontWeight: 'bold', marginTop: '4px' }}>{pesewasToGhc(balance.floatPesewas)}</p>
+              <div>
+                <p className="home-balance-label">MOMO FLOAT</p>
+                <p className="home-balance-amount">{pesewasToGhc(balance.floatPesewas)}</p>
                 <span style={{ fontSize: '10px', opacity: 0.7 }}>- Cash In | + Cash Out</span>
+              </div>
+            </div>
+            <div className="home-transaction-fields">
+              <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
+                onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} />
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Amount (GH₵)</label>
+                <input
+                  ref={amountFieldRef}
+                  inputMode="decimal"
+                  type="number"
+                  placeholder="0.00"
+                  value={amountInput}
+                  onChange={e => setAmountInput(e.target.value)}
+                  style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '20px', fontWeight: 'bold' }}
+                />
+                <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
+                  {PRESET_AMOUNTS_CEDIS.map(amt => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => {
+                        const cur = ghcInputToPesewas(amountInput);
+                        setAmountInput(((cur + amt * 100) / 100).toString());
+                      }}
+                      style={{ padding: '4px 8px', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--surface-soft)', cursor: 'pointer', fontSize: '11px' }}
+                    >
+                      +GH₵ {amt}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -845,6 +879,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               {activeAction === 'CASH_IN' ? '📥 Record Cash In (Deposit)' : '📤 Record Cash Out (Withdrawal)'}
             </h2>
 
+            {tab !== 'home' && <>
             <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
               onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} />
 
@@ -875,6 +910,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 ))}
               </div>
             </div>
+            </>}
 
             <div style={{ marginBottom: '14px' }}>
               <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Detected network (check the agent SIM)</label>
