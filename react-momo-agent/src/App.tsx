@@ -33,7 +33,6 @@ import { Home, History, ClipboardCheck, Settings, Sun, Moon } from 'lucide-react
 import { AgentProfileForm } from './components/AgentProfileForm';
 import { SecuritySettings } from './components/SecuritySettings';
 import { AgentServicesMenu } from './components/AgentServicesMenu';
-import type { AgentServicesMenuHandle } from './components/AgentServicesMenu';
 import { usePremiumActive } from './services/PremiumContext';
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
@@ -68,7 +67,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [phoneInput, setPhoneInput] = useState('');
   const [savedCustomers, setSavedCustomers] = useState(() => db.getSavedCustomerNumbers());
   const amountFieldRef = useRef<HTMLInputElement>(null);
-  const agentServicesRef = useRef<AgentServicesMenuHandle>(null);
   const [amountInput, setAmountInput] = useState('');
   const [providerInput, setProviderInput] = useState<'MTN' | 'Telecel' | 'AT' | 'Other'>('MTN');
   const [notesInput, setNotesInput] = useState('');
@@ -293,7 +291,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
   const startFinancialService = async (action: 'PAY_TO_AGENT' | 'AIRTIME', network: 'MTN' | 'Telecel' | 'AT', phone: string, amount: string) => {
     if (!premiumActive) throw new Error('Pay for Premium to use this service.');
-    if (pendingConfirmation || startingRef.current || savingRef.current) throw new Error('Finish the current transaction first.');
+    if (pendingConfirmation || startingRef.current || checkingRef.current || savingRef.current) throw new Error('Finish the current transaction first.');
     startingRef.current = true; setStartingUssd(true);
     try {
       const readiness = await UssdService.getStatus();
@@ -308,6 +306,33 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       } catch (error) { try { clearPending(localStorage); } catch {} throw error; }
       setPendingConfirmation(pending); rememberCustomer(phone);
     } finally { startingRef.current = false; setStartingUssd(false); }
+  };
+
+  const startAirtime = async () => {
+    if (!premiumActive || pendingConfirmation || startingRef.current || checkingRef.current || savingRef.current) return;
+    if (!/^0[0-9]{9}$/.test(phoneInput)) {
+      showToast('Enter exactly 10 customer phone digits, starting with 0.');
+      return;
+    }
+    if (!/^[0-9]{1,9}(?:\.[0-9]{1,2})?$/.test(amountInput) || Number(amountInput) <= 0) {
+      showToast('Enter an amount greater than 0, with at most two decimal places.');
+      amountFieldRef.current?.focus();
+      return;
+    }
+    if (!UssdService.isAndroid()) {
+      showToast('Automatic USSD requires the installed Android app.');
+      return;
+    }
+    if (providerInput !== 'MTN') {
+      showToast('Automatic airtime USSD is currently configured for MTN only.');
+      return;
+    }
+    try {
+      await startFinancialService('AIRTIME', providerInput, phoneInput, amountInput);
+      setPhoneInput(''); setAmountInput('');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not start airtime USSD.');
+    }
   };
 
   const changeHistory = async (reference: string, status?: TransactionStatus) => {
@@ -451,7 +476,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <AgentServicesMenu ref={agentServicesRef} defaultNetwork={settings.defaultProvider} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} onStartFinancial={startFinancialService}
+            <AgentServicesMenu defaultNetwork={settings.defaultProvider} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} onStartFinancial={startFinancialService}
               navigation={<>
                 {([
                   { id: 'home', label: 'Home', icon: Home },
@@ -546,7 +571,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               📤 CASH OUT (Withdraw)
             </button>
             <button type="button" disabled={!premiumActive || startingUssd || savingTransaction || !!pendingConfirmation}
-              onClick={() => agentServicesRef.current?.openAirtime(phoneInput, amountInput, providerInput === 'Other' ? 'MTN' : providerInput)}
+              onClick={() => void startAirtime()}
               style={{ height: '70px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '16px', fontSize: '18px', fontWeight: 'bold', cursor: 'pointer' }}>
               📱 AIRTIME
             </button>

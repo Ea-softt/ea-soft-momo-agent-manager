@@ -1,5 +1,5 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
-import { Menu, Send, Smartphone, Wallet, Coins, ReceiptText, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Menu, Send, Wallet, Coins, ReceiptText, X } from 'lucide-react';
 import { UssdService, USSD_STATUS_MESSAGES } from '../services/UssdService';
 import type { UssdStatus } from '../services/UssdService';
 import { CustomerNumberInput } from './CustomerNumberInput';
@@ -10,7 +10,6 @@ import type { UssdNetwork } from '../services/ussdProfiles';
 
 const services = [
   { label: 'Pay To Agent', action: 'PAY_TO_AGENT', icon: Send },
-  { label: 'Airtime', action: 'AIRTIME', icon: Smartphone },
   { label: 'Balance', action: 'BALANCE', icon: Wallet },
   { label: 'Cash In Commission', action: 'CASH_IN_COMMISSION', icon: Coins },
   { label: 'Cash Out Commission', action: 'CASH_OUT_COMMISSION', icon: Coins },
@@ -27,15 +26,11 @@ function codeFor(network: UssdNetwork) {
   return profiles.CASH_IN.code || profiles.CASH_OUT.code || '';
 }
 
-export interface AgentServicesMenuHandle {
-  openAirtime: (phone: string, amount: string, network: UssdNetwork) => void;
-}
-
-export const AgentServicesMenu = forwardRef<AgentServicesMenuHandle, {
+export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', onStartFinancial, navigation }: {
   transactionPending: boolean; defaultNetwork?: string;
   navigation?: ReactNode;
   onStartFinancial: (action: 'PAY_TO_AGENT' | 'AIRTIME', network: UssdNetwork, phone: string, amount: string) => Promise<void>;
-}>(function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', onStartFinancial, navigation }, ref) {
+}) {
   const premiumActive = usePremiumActive();
   const initialNetwork = USSD_NETWORKS.includes(defaultNetwork as UssdNetwork) ? defaultNetwork as UssdNetwork : 'MTN';
   const [open, setOpen] = useState(false);
@@ -50,7 +45,7 @@ export const AgentServicesMenu = forwardRef<AgentServicesMenuHandle, {
   const [serviceStatus, setServiceStatus] = useState<UssdStatus>('idle');
   const action = services.find(service => service.label === selected)?.action;
   const automatic = network === 'MTN';
-  const needsDetails = automatic && (action === 'PAY_TO_AGENT' || action === 'AIRTIME');
+  const needsDetails = automatic && action === 'PAY_TO_AGENT';
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const firstItem = useRef<HTMLButtonElement>(null);
@@ -58,15 +53,6 @@ export const AgentServicesMenu = forwardRef<AgentServicesMenuHandle, {
   const form = useRef<HTMLFormElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
   const autoStarted = useRef('');
-  useImperativeHandle(ref, () => ({
-    openAirtime: (customerPhone, customerAmount, customerNetwork) => {
-      if (!premiumActive || transactionPending || busy || selected) return;
-      setNetwork(customerNetwork); setCode(codeFor(customerNetwork));
-      setSelected('Airtime'); setOpen(false); setError(''); setLaunched(false);
-      setPhone(customerPhone); setAmount(customerAmount); setServiceStatus('idle');
-      autoStarted.current = '';
-    }
-  }));
   useEffect(() => {
     if (premiumActive && selected && automatic && action && !needsDetails && !transactionPending && UssdService.isAndroid() && autoStarted.current !== action) {
       autoStarted.current = action;
@@ -155,11 +141,11 @@ export const AgentServicesMenu = forwardRef<AgentServicesMenuHandle, {
                 throw new Error('Enter a 10-digit phone number starting with 0 and an amount greater than 0, with at most two decimal places.');
               }
               const status = await UssdService.getStatus();
-              if (action !== 'AIRTIME' && !status.accessibilityEnabled) {
+              if (!status.accessibilityEnabled) {
                 await UssdService.openSettings();
                 throw new Error('Enable USSD assistance once in Android settings, then return and start the service.');
               }
-              if (action === 'PAY_TO_AGENT' || action === 'AIRTIME') {
+              if (action === 'PAY_TO_AGENT') {
                 await onStartFinancial(action, network, phone, amount);
                 setSelected(null); setOpen(false);
                 return;
@@ -209,4 +195,4 @@ export const AgentServicesMenu = forwardRef<AgentServicesMenuHandle, {
       </section>
     </div>}
   </>;
-});
+}
