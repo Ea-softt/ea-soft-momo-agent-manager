@@ -49,7 +49,7 @@ export function PremiumGate({ phone, children }: {
         accessRevision.current++;
         await apply(paid);
         localStorage.removeItem(pendingKey);
-        if (mounted.current) { setPending(null); setChecking(false); setError(''); setPaymentMessage('Payment confirmed. Premium activated.'); }
+        if (mounted.current) { setPending(null); setChecking(false); setError(''); setPaymentMessage(''); }
       } else if (mounted.current) {
         setPaymentMessage('Waiting for payment confirmation. Premium will activate automatically.');
       }
