@@ -12,6 +12,7 @@ import {
   ThemeMode
 } from './types';
 import { pesewasToGhc, ghcInputToPesewas } from './utils/currency';
+import { summarizeTransactions } from './utils/transactionSummary';
 import {
   todayDateString,
   yesterdayDateString,
@@ -193,22 +194,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
   // Today Summary
   const todaySummary = useMemo(() => {
-    const todayStr = todayDateString();
-    const todayTxs = transactions.filter(
-      t => t.createdAt.startsWith(todayStr) && t.status === 'SUCCESSFUL'
-    );
-    const cashIn = todayTxs
-      .filter(t => t.transactionType === 'CASH_IN')
-      .reduce((sum, t) => sum + t.amountPesewas, 0);
-    const cashOut = todayTxs
-      .filter(t => t.transactionType === 'CASH_OUT')
-      .reduce((sum, t) => sum + t.amountPesewas, 0);
-    return {
-      cashIn,
-      cashOut,
-      count: todayTxs.length,
-      net: todayTxs.reduce((sum, tx) => sum + (tx.transactionType === 'CASH_OUT' ? -tx.amountPesewas : tx.amountPesewas), 0)
-    };
+    return summarizeTransactions(transactions, todayDateString());
   }, [transactions]);
 
   // Handle Cash In / Cash Out Submit
@@ -587,16 +573,24 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             <h3 style={{ fontSize: '15px', fontWeight: 'bold', marginBottom: '12px' }}>Today's Summary</h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
               <div>
-                <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Cash In Vol</span>
-                <p style={{ fontSize: '16px', fontWeight: 'bold', color: 'var(--success)' }}>{pesewasToGhc(todaySummary.cashIn)}</p>
+                <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Cash Received</span>
+                <p style={{ fontSize: '16px', fontWeight: 'bold', color: 'var(--success)' }}>{pesewasToGhc(todaySummary.cashReceived)}</p>
               </div>
               <div>
-                <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Cash Out Vol</span>
-                <p style={{ fontSize: '16px', fontWeight: 'bold', color: 'var(--cash-out)' }}>{pesewasToGhc(todaySummary.cashOut)}</p>
+                <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Cash Paid</span>
+                <p style={{ fontSize: '16px', fontWeight: 'bold', color: 'var(--cash-out)' }}>{pesewasToGhc(todaySummary.cashPaid)}</p>
               </div>
               <div>
                 <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Transactions</span>
                 <p style={{ fontSize: '16px', fontWeight: 'bold' }}>{todaySummary.count}</p>
+              </div>
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Airtime</span>
+                <p style={{ fontSize: '16px', fontWeight: 'bold' }}>{pesewasToGhc(todaySummary.airtime)}</p>
+              </div>
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Pay to Agent</span>
+                <p style={{ fontSize: '16px', fontWeight: 'bold' }}>{pesewasToGhc(todaySummary.payToAgent)}</p>
               </div>
             </div>
           </div>

@@ -13,6 +13,23 @@ function memoryStore(): StatePersistence & { state: DatabaseState | null; fail: 
   };
 }
 const transaction = { type: 'CASH_IN' as const, customerPhone: '0241234567', amountPesewas: 10001, provider: 'MTN', status: 'SUCCESSFUL' as const, explicitReference: 'EA-20261001-000001' };
+test('successful airtime and agent payments transfer float to physical cash and preserve total capital after reopening', async () => {
+  for (const type of ['AIRTIME', 'PAY_TO_AGENT'] as const) {
+    const store = memoryStore(); const manager = new MomoDatabaseManager(); await manager.initialize(store);
+    const before = manager.getBalance();
+    assert.equal((await manager.recordTransactionAtomic({ ...transaction, type })).success, true);
+    const after = { cashPesewas: before.cashPesewas + 10001, floatPesewas: before.floatPesewas - 10001 };
+    assert.deepEqual(manager.getBalance(), after);
+    assert.equal(after.cashPesewas + after.floatPesewas, before.cashPesewas + before.floatPesewas);
+    const reopened = new MomoDatabaseManager(); await reopened.initialize(store);
+    assert.deepEqual(reopened.getBalance(), after);
+    for (const [index, status] of (['FAILED', 'CANCELLED', 'REVERSED'] as const).entries()) {
+      assert.equal((await reopened.recordTransactionAtomic({ ...transaction, type, status, explicitReference: `EA-20261001-00000${index + 2}` })).success, true);
+      assert.deepEqual(reopened.getBalance(), after);
+    }
+  }
+});
+
 test('new working capital starts at zero and existing recorded balances survive reopening', async () => {
   const store = memoryStore(); const manager = new MomoDatabaseManager(); await manager.initialize(store);
   assert.deepEqual(manager.getBalance(), { cashPesewas: 0, floatPesewas: 0 });
