@@ -21,7 +21,8 @@
 .home-balance-amount { font-size: clamp(14px, 2.8vw, 18px); }
 .home-transaction-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  align-items: start;
   gap: 12px;
   padding: 14px;
   border-radius: 12px;
@@ -29,10 +30,16 @@
   color: var(--text);
 }
 .home-transaction-fields > div { min-width: 0; margin-bottom: 0 !important; }
-.home-transaction-fields input[type="tel"] { font-size: 24px !important; font-weight: 700; }
+.home-transaction-fields input { font-size: 28px !important; font-weight: 700; }
 .home-transaction-fields label[for="customer-phone"] { font-size: 16px !important; }
 @media (max-width: 480px) {
-  .home-transaction-fields { grid-template-columns: minmax(0, 1fr); }
+  .home-transaction-fields { gap: 8px; padding: 10px 6px; margin-inline: -20px; }
+  .home-transaction-fields input {
+    padding: 10px 4px !important;
+    font-size: clamp(24px, 6.5vw, 30px) !important;
+    font-variant-numeric: tabular-nums;
+  }
+  .home-transaction-fields label[for="customer-phone"] { font-size: 13px !important; }
   .home-action-buttons { gap: 8px !important; }
   .home-action-buttons button { font-size: 13px !important; padding: 6px; }
 }

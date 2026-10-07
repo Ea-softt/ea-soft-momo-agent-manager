@@ -308,10 +308,11 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     } finally { startingRef.current = false; setStartingUssd(false); }
   };
 
-  const startAirtime = async () => {
+  const startHomeFinancialService = async (action: 'PAY_TO_AGENT' | 'AIRTIME') => {
     if (!premiumActive || pendingConfirmation || startingRef.current || checkingRef.current || savingRef.current) return;
+    const serviceName = action === 'PAY_TO_AGENT' ? 'Pay to Agent' : 'airtime';
     if (!/^0[0-9]{9}$/.test(phoneInput)) {
-      showToast('Enter exactly 10 customer phone digits, starting with 0.');
+      showToast(action === 'PAY_TO_AGENT' ? 'Enter exactly 10 agent phone digits, starting with 0.' : 'Enter exactly 10 customer phone digits, starting with 0.');
       return;
     }
     if (!/^[0-9]{1,9}(?:\.[0-9]{1,2})?$/.test(amountInput) || Number(amountInput) <= 0) {
@@ -324,14 +325,14 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       return;
     }
     if (providerInput !== 'MTN') {
-      showToast('Automatic airtime USSD is currently configured for MTN only.');
+      showToast(`Automatic ${serviceName} USSD is currently configured for MTN only.`);
       return;
     }
     try {
-      await startFinancialService('AIRTIME', providerInput, phoneInput, amountInput);
+      await startFinancialService(action, providerInput, phoneInput, amountInput);
       setPhoneInput(''); setAmountInput('');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Could not start airtime USSD.');
+      showToast(error instanceof Error ? error.message : `Could not start ${serviceName} USSD.`);
     }
   };
 
@@ -519,9 +520,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               </div>
             </div>
             {!activeAction && <div className="home-transaction-fields">
-              <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
-                onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} />
-
               <div style={{ marginBottom: '14px' }}>
                 <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Amount (GH₵)</label>
                 <input
@@ -534,11 +532,13 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                   style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '20px', fontWeight: 'bold' }}
                 />
               </div>
+              <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
+                onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} />
             </div>}
           </div>
 
           {/* Large Action Buttons */}
-          <div className="home-action-buttons" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }}>
+          <div className="home-action-buttons" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
             <button
               disabled={startingUssd || savingTransaction || !!pendingConfirmation}
               onClick={() => startCashTransaction('CASH_IN')}
@@ -571,9 +571,14 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               📤 CASH OUT (Withdraw)
             </button>
             <button type="button" disabled={!premiumActive || startingUssd || savingTransaction || !!pendingConfirmation}
-              onClick={() => void startAirtime()}
+              onClick={() => void startHomeFinancialService('AIRTIME')}
               style={{ height: '70px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '16px', fontSize: '18px', fontWeight: 'bold', cursor: 'pointer' }}>
               📱 AIRTIME
+            </button>
+            <button type="button" disabled={!premiumActive || startingUssd || savingTransaction || !!pendingConfirmation}
+              onClick={() => void startHomeFinancialService('PAY_TO_AGENT')}
+              style={{ height: '70px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '16px', fontSize: '18px', fontWeight: 'bold', cursor: 'pointer' }}>
+              💸 PAY TO AGENT
             </button>
           </div>
 
@@ -922,20 +927,21 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               {activeAction === 'CASH_IN' ? '📥 Record Cash In (Deposit)' : '📤 Record Cash Out (Withdrawal)'}
             </h2>
 
-            <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
-              onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} />
-
-            <div style={{ marginBottom: '14px' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Amount (GH₵)</label>
-              <input
-                ref={amountFieldRef}
-                inputMode="decimal"
-                type="number"
-                placeholder="0.00"
-                value={amountInput}
-                onChange={e => setAmountInput(e.target.value)}
-                style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '20px', fontWeight: 'bold' }}
-              />
+            <div className="home-transaction-fields" style={{ marginBottom: '14px' }}>
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Amount (GH₵)</label>
+                <input
+                  ref={amountFieldRef}
+                  inputMode="decimal"
+                  type="number"
+                  placeholder="0.00"
+                  value={amountInput}
+                  onChange={e => setAmountInput(e.target.value)}
+                  style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '20px', fontWeight: 'bold' }}
+                />
+              </div>
+              <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
+                onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} />
             </div>
 
             <div style={{ marginBottom: '14px' }}>
@@ -994,28 +1000,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           </div>
         </div>
       )}
-
-      <nav className="bottom-menu" aria-label="Main menu">
-        {([
-          { id: 'home', label: 'Home', icon: Home },
-          { id: 'transactions', label: 'History', icon: History },
-          { id: 'closing', label: 'Closing', icon: ClipboardCheck },
-          { id: 'settings', label: 'Settings', icon: Settings }
-        ] as const).map(item => (
-          <button disabled={!premiumActive} key={item.id} type="button" className="menu-item"
-            aria-current={tab === item.id ? 'page' : undefined}
-            onClick={() => setTab(item.id)}>
-            <item.icon size={22} aria-hidden="true" />
-            <span>{item.label}</span>
-          </button>
-        ))}
-        <button disabled={!premiumActive} type="button" className="menu-item"
-          aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
-          onClick={() => void saveTheme(isDark ? 'LIGHT' : 'DARK')}>
-          {isDark ? <Sun size={22} aria-hidden="true" /> : <Moon size={22} aria-hidden="true" />}
-          <span>{isDark ? 'Light' : 'Dark'}</span>
-        </button>
-      </nav>
 
       {/* MODAL: WAS THE TRANSACTION SUCCESSFUL? */}
       {pendingConfirmation && (
