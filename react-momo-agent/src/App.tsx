@@ -33,6 +33,7 @@ import { Home, History, ClipboardCheck, Settings, Sun, Moon } from 'lucide-react
 import { AgentProfileForm } from './components/AgentProfileForm';
 import { SecuritySettings } from './components/SecuritySettings';
 import { AgentServicesMenu } from './components/AgentServicesMenu';
+import type { AgentServicesMenuHandle } from './components/AgentServicesMenu';
 import { usePremiumActive } from './services/PremiumContext';
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
@@ -67,6 +68,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [phoneInput, setPhoneInput] = useState('');
   const [savedCustomers, setSavedCustomers] = useState(() => db.getSavedCustomerNumbers());
   const amountFieldRef = useRef<HTMLInputElement>(null);
+  const agentServicesRef = useRef<AgentServicesMenuHandle>(null);
   const [amountInput, setAmountInput] = useState('');
   const [providerInput, setProviderInput] = useState<'MTN' | 'Telecel' | 'AT' | 'Other'>('MTN');
   const [notesInput, setNotesInput] = useState('');
@@ -449,7 +451,23 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <AgentServicesMenu defaultNetwork={settings.defaultProvider} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} onStartFinancial={startFinancialService} />
+            <AgentServicesMenu ref={agentServicesRef} defaultNetwork={settings.defaultProvider} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} onStartFinancial={startFinancialService}
+              navigation={<>
+                {([
+                  { id: 'home', label: 'Home', icon: Home },
+                  { id: 'transactions', label: 'History', icon: History },
+                  { id: 'closing', label: 'Closing', icon: ClipboardCheck },
+                  { id: 'settings', label: 'Settings', icon: Settings }
+                ] as const).map(item => <button key={item.id} type="button" disabled={!premiumActive}
+                  aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}>
+                  <item.icon size={19} aria-hidden="true" /><span>{item.label}</span>
+                </button>)}
+                <button type="button" disabled={!premiumActive} aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
+                  onClick={() => void saveTheme(isDark ? 'LIGHT' : 'DARK')}>
+                  {isDark ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}
+                  <span>{isDark ? 'Light' : 'Dark'}</span>
+                </button>
+              </>} />
             <h1 style={{ fontSize: '22px', fontWeight: '800', color: 'var(--heading)' }}>MoMo Agent Manager</h1>
           </div>
           <p style={{ fontSize: '13px', color: 'var(--muted)' }}>Agent: {settings.companyName || settings.agentName}</p>
@@ -495,7 +513,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           </div>
 
           {/* Large Action Buttons */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+          <div className="home-action-buttons" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }}>
             <button
               disabled={startingUssd || savingTransaction || !!pendingConfirmation}
               onClick={() => startCashTransaction('CASH_IN')}
@@ -526,6 +544,11 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               }}
             >
               📤 CASH OUT (Withdraw)
+            </button>
+            <button type="button" disabled={!premiumActive || startingUssd || savingTransaction || !!pendingConfirmation}
+              onClick={() => agentServicesRef.current?.openAirtime(phoneInput, amountInput, providerInput === 'Other' ? 'MTN' : providerInput)}
+              style={{ height: '70px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '16px', fontSize: '18px', fontWeight: 'bold', cursor: 'pointer' }}>
+              📱 AIRTIME
             </button>
           </div>
 

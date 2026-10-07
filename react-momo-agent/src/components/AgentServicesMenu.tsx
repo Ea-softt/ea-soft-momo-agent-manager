@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 import { Menu, Send, Smartphone, Wallet, Coins, ReceiptText, X } from 'lucide-react';
 import { UssdService, USSD_STATUS_MESSAGES } from '../services/UssdService';
 import type { UssdStatus } from '../services/UssdService';
@@ -27,10 +27,15 @@ function codeFor(network: UssdNetwork) {
   return profiles.CASH_IN.code || profiles.CASH_OUT.code || '';
 }
 
-export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', onStartFinancial }: {
+export interface AgentServicesMenuHandle {
+  openAirtime: (phone: string, amount: string, network: UssdNetwork) => void;
+}
+
+export const AgentServicesMenu = forwardRef<AgentServicesMenuHandle, {
   transactionPending: boolean; defaultNetwork?: string;
+  navigation?: ReactNode;
   onStartFinancial: (action: 'PAY_TO_AGENT' | 'AIRTIME', network: UssdNetwork, phone: string, amount: string) => Promise<void>;
-}) {
+}>(function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', onStartFinancial, navigation }, ref) {
   const premiumActive = usePremiumActive();
   const initialNetwork = USSD_NETWORKS.includes(defaultNetwork as UssdNetwork) ? defaultNetwork as UssdNetwork : 'MTN';
   const [open, setOpen] = useState(false);
@@ -53,6 +58,15 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
   const form = useRef<HTMLFormElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
   const autoStarted = useRef('');
+  useImperativeHandle(ref, () => ({
+    openAirtime: (customerPhone, customerAmount, customerNetwork) => {
+      if (!premiumActive || transactionPending || busy || selected) return;
+      setNetwork(customerNetwork); setCode(codeFor(customerNetwork));
+      setSelected('Airtime'); setOpen(false); setError(''); setLaunched(false);
+      setPhone(customerPhone); setAmount(customerAmount); setServiceStatus('idle');
+      autoStarted.current = '';
+    }
+  }));
   useEffect(() => {
     if (premiumActive && selected && automatic && action && !needsDetails && !transactionPending && UssdService.isAndroid() && autoStarted.current !== action) {
       autoStarted.current = action;
@@ -115,6 +129,7 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
           }}><service.icon size={19} aria-hidden="true" /><span>{service.label}</span></button>)}
         {!premiumActive && <p className="account-hint">Pay for Premium to unlock these services.</p>}
         {transactionPending && <p className="account-hint">Finish the current transaction first.</p>}
+        {navigation && <div className="agent-menu-navigation" onClick={() => setOpen(false)}>{navigation}</div>}
       </nav>}
     </div>
     {selected && <div className="agent-service-overlay" onClick={event => { if (event.target === event.currentTarget) close(); }}>
@@ -194,4 +209,4 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
       </section>
     </div>}
   </>;
-}
+});
