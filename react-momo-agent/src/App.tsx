@@ -11,7 +11,7 @@ import {
   RestoreMode,
   ThemeMode
 } from './types';
-import { pesewasToGhc, ghcInputToPesewas, PRESET_AMOUNTS_CEDIS } from './utils/currency';
+import { pesewasToGhc, ghcInputToPesewas } from './utils/currency';
 import {
   todayDateString,
   yesterdayDateString,
@@ -481,21 +481,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                   onChange={e => setAmountInput(e.target.value)}
                   style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '20px', fontWeight: 'bold' }}
                 />
-                <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
-                  {PRESET_AMOUNTS_CEDIS.map(amt => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => {
-                        const cur = ghcInputToPesewas(amountInput);
-                        setAmountInput(((cur + amt * 100) / 100).toString());
-                      }}
-                      style={{ padding: '4px 8px', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--surface-soft)', cursor: 'pointer', fontSize: '11px' }}
-                    >
-                      +GH₵ {amt}
-                    </button>
-                  ))}
-                </div>
               </div>
             </div>
           </div>
@@ -894,21 +879,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 onChange={e => setAmountInput(e.target.value)}
                 style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '20px', fontWeight: 'bold' }}
               />
-              <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
-                {PRESET_AMOUNTS_CEDIS.map(amt => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => {
-                      const cur = ghcInputToPesewas(amountInput);
-                      setAmountInput(((cur + amt * 100) / 100).toString());
-                    }}
-                    style={{ padding: '4px 8px', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--surface-soft)', cursor: 'pointer', fontSize: '11px' }}
-                  >
-                    +GH₵ {amt}
-                  </button>
-                ))}
-              </div>
             </div>
             </>}
 
