@@ -114,13 +114,13 @@ export function PremiumGate({ phone, children }: {
   const price = access ? `GHS ${(access.pricePesewas / 100).toFixed(2)}` : 'GHS 5.50';
   return <PremiumContext.Provider value={active}>
     <div className="premium-content">
-      <div className={`premium-banner ${!active || remaining <= 5 * DAY ? 'premium-reminder' : ''}`}>
+      {(!active || remaining <= 5 * DAY) && <div className="premium-banner premium-reminder">
         <span>{active ? `Premium: ${Math.ceil(remaining / DAY)} days left` : 'Premium: 0 days. Cash In (Deposit) is available.'}</span>
         <button disabled={busy} onClick={() => void pay()}>{busy ? 'Opening Paystack...' : `${active ? 'Renew' : 'Pay'} ${price}`}</button>
         {checking && <span role="status">Confirming payment automatically...</span>}
         {!checking && !error && paymentMessage && <span role="status">{paymentMessage}</span>}
         {error && <span role="alert">{error}</span>}
-      </div>
+      </div>}
       {children}
     </div>
   </PremiumContext.Provider>;

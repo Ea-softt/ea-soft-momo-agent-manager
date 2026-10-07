@@ -7,13 +7,13 @@
 }
 .home-balance-row > div { min-width: 0; }
 .home-balance-label {
-  min-height: 28px;
+  line-height: 1.2;
   font-size: 10px;
   font-weight: 700;
   opacity: 0.8;
 }
 .home-capital-amount, .home-balance-amount {
-  margin-top: 4px;
+  margin-top: 1px;
   overflow-wrap: anywhere;
   font-weight: 700;
 }
@@ -120,7 +120,7 @@
   background: var(--selected-soft); color: var(--text); font-size: 13px;
 }
 .premium-banner button { border: 1px solid var(--border); background: var(--surface); color: var(--heading); border-radius: 8px; padding: 8px; }
-.premium-reminder { border-bottom: 2px solid #d97706; }
+.premium-reminder { background: #c62828; color: #fff; border-bottom: 2px solid #a51f1f; }
 .premium-content button:disabled { opacity: 0.45; cursor: not-allowed !important; }
 .premium-lock {
   position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center;
