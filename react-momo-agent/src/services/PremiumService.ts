@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { validateAccess, type PremiumAccess } from './premiumAccess';
 import { OfflinePremium } from './offlinePremium';
 import { isPurchaseSession } from './paymentCapability';
@@ -7,6 +7,7 @@ export { premiumRemaining } from './premiumAccess';
 export type { PremiumAccess } from './premiumAccess';
 
 interface PremiumNative {
+  addListener(event: 'appResumed', callback: () => void): Promise<PluginListenerHandle>;
   getPremiumDeviceIdentity(): Promise<{ deviceId: string }>;
   openPremiumCheckout(options: { url: string }): Promise<void>;
   getPremiumClock(): Promise<{ milliseconds: number }>;
@@ -33,6 +34,9 @@ async function phoneDeviceId() {
   return deviceId;
 }
 export const PremiumService = {
+  async onResume(callback: () => void): Promise<PluginListenerHandle> {
+    return android() ? native.addListener('appResumed', callback) : { remove: async () => {} };
+  },
   async startPurchase(phone: string) {
     const deviceId = await phoneDeviceId();
     return createPurchaseCheckout(premiumServerUrl, phone, deviceId);

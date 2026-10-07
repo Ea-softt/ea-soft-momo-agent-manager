@@ -3,6 +3,7 @@ import { PremiumService, premiumConfigured, premiumRemaining, PremiumError, type
 import { PremiumContext } from '../services/PremiumContext';
 import { hasPaidAccess } from '../services/premiumAccess';
 import { isPurchaseSession } from '../services/paymentCapability';
+import { watchPaymentConfirmation } from '../services/paymentConfirmation';
 
 const DAY = 86_400_000;
 interface PendingPurchase { purchaseToken: string; url: string }
@@ -21,29 +22,36 @@ export function PremiumGate({ phone, children }: {
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
+  const [paymentMessage, setPaymentMessage] = useState('');
   const mounted = useRef(true);
   const inFlight = useRef(false);
   const checkedAt = useRef(0);
-  const apply = async (value: PremiumAccess) => {
+  const accessRevision = useRef(0);
+  const apply = async (value: PremiumAccess, revision = accessRevision.current) => {
     const tick = await PremiumService.clock();
-    if (!mounted.current) return;
+    if (!mounted.current || revision !== accessRevision.current) return;
     checkedAt.current = tick; setAccess(value); setRemaining(premiumRemaining(value, tick, tick));
   };
   const readLocal = async () => {
+    const revision = accessRevision.current;
     try {
       const cached = await PremiumService.offlineAccess(phone);
-      if (cached) await apply(cached);
+      if (cached) await apply(cached, revision);
     } catch { /* Missing access keeps services locked; payment remains available. */ }
   };
   const verify = async () => {
     if (!pending || inFlight.current) return;
     inFlight.current = true;
+    if (mounted.current) { setChecking(true); setError(''); }
     try {
       const paid = await PremiumService.verifyPurchase(phone, pending.purchaseToken);
       if (paid) {
+        accessRevision.current++;
         await apply(paid);
         localStorage.removeItem(pendingKey);
-        if (mounted.current) { setPending(null); setChecking(false); setError(''); }
+        if (mounted.current) { setPending(null); setChecking(false); setError(''); setPaymentMessage('Payment confirmed. Premium activated.'); }
+      } else if (mounted.current) {
+        setPaymentMessage('Waiting for payment confirmation. Premium will activate automatically.');
       }
     } catch (cause) {
       if (cause instanceof PremiumError && [403, 410].includes(cause.status)) {
@@ -51,18 +59,21 @@ export function PremiumGate({ phone, children }: {
         if (mounted.current) { setPending(null); setChecking(false); }
       }
       if (mounted.current) setError(cause instanceof Error ? cause.message : 'Connect to the internet to confirm payment.');
-    } finally { inFlight.current = false; }
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setChecking(false);
+    }
   };
   useEffect(() => {
     mounted.current = true;
     if (premiumConfigured) void readLocal();
     const timer = window.setInterval(() => { if (!inFlight.current) void readLocal(); }, 60_000);
     const resume = () => {
-      if (document.visibilityState === 'visible') { if (checking && pending) void verify(); else void readLocal(); }
+      if (document.visibilityState === 'visible' && !inFlight.current) void readLocal();
     };
     document.addEventListener('visibilitychange', resume);
     return () => { mounted.current = false; clearInterval(timer); document.removeEventListener('visibilitychange', resume); };
-  }, [phone, checking, pending]);
+  }, [phone]);
   useEffect(() => {
     if (!access) return;
     const timer = window.setInterval(() => void PremiumService.clock().then(tick => {
@@ -71,14 +82,23 @@ export function PremiumGate({ phone, children }: {
     return () => clearInterval(timer);
   }, [access]);
   useEffect(() => {
-    if (!checking || !pending) return;
-    const timer = window.setInterval(() => void verify(), 6000);
-    const timeout = window.setTimeout(() => setChecking(false), 120_000);
-    return () => { clearInterval(timer); clearTimeout(timeout); };
-  }, [checking, pending]);
+    if (!pending) return;
+    return watchPaymentConfirmation(verify, {
+      isVisible: () => document.visibilityState === 'visible',
+      onVisible: callback => {
+        document.addEventListener('visibilitychange', callback);
+        return () => document.removeEventListener('visibilitychange', callback);
+      },
+      onResume: PremiumService.onResume,
+      every: (callback, milliseconds) => {
+        const timer = window.setInterval(callback, milliseconds);
+        return () => window.clearInterval(timer);
+      }
+    });
+  }, [phone, pending]);
   const pay = async () => {
-    if (busy || inFlight.current) return;
-    setBusy(true); setError('');
+    if (busy) return;
+    setBusy(true); setError(''); setPaymentMessage('');
     try {
       let purchase = pending;
       if (!purchase) {
@@ -87,7 +107,6 @@ export function PremiumGate({ phone, children }: {
         setPending(purchase);
       }
       await PremiumService.openPurchase(purchase.url);
-      setChecking(true);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Connect to the internet to open Paystack.'); }
     finally { setBusy(false); }
   };
@@ -98,8 +117,8 @@ export function PremiumGate({ phone, children }: {
       <div className={`premium-banner ${!active || remaining <= 5 * DAY ? 'premium-reminder' : ''}`}>
         <span>{active ? `Premium: ${Math.ceil(remaining / DAY)} days left` : 'Premium: 0 days. Cash In (Deposit) is available.'}</span>
         <button disabled={busy} onClick={() => void pay()}>{busy ? 'Opening Paystack...' : `${active ? 'Renew' : 'Pay'} ${price}`}</button>
-        {pending && <button disabled={busy} onClick={() => { setChecking(true); void verify(); }}>Check payment</button>}
-        {checking && <span role="status">Checking payment...</span>}
+        {checking && <span role="status">Confirming payment automatically...</span>}
+        {!checking && !error && paymentMessage && <span role="status">{paymentMessage}</span>}
         {error && <span role="alert">{error}</span>}
       </div>
       {children}

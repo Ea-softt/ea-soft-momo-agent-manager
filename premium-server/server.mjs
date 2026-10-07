@@ -66,7 +66,7 @@ export function createBillingServer(config) {
       const body = raw.length ? JSON.parse(raw.toString('utf8')) : {};
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BillingError('Invalid request.');
       if (path === '/health' && req.method === 'GET') {
-        send(200, { service: 'mom-manager', status: 'ok', paymentProtocol: 'stateless-v1' }); return;
+        send(200, { service: 'mom-manager', status: 'ok', paymentProtocol: 'stateless-v1', paymentVerification: 'hosted-page-v2' }); return;
       }
       const callback = new URL('payment/return', publicUrl).href;
       const operations = {

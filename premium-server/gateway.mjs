@@ -3,6 +3,20 @@ import { randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypt
 export const DAY = 86_400_000;
 export const MONTH = 30 * DAY;
 const hash = value => createHash('sha256').update(value).digest('hex');
+function metadata(value) {
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { return {}; }
+  }
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+function pageReferrerMatches(payment, proof) {
+  if (proof.mode !== 'page') return false;
+  try {
+    const url = new URL(metadata(payment.metadata).referrer);
+    return !url.username && !url.password && ['https://paystack.com', 'https://paystack.shop'].includes(url.origin) &&
+      [ `/pay/${proof.reference.toLowerCase()}`, `/pay/${proof.reference.toLowerCase()}/` ].includes(url.pathname);
+  } catch { return false; }
+}
 export class BillingError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
@@ -90,10 +104,12 @@ export class PaymentGateway {
     for (let page = 1; page <= 10; page++) {
       const transactions = await this.paystack(`/transaction?status=success&perPage=100&page=${page}&from=${encodeURIComponent(new Date(proof.createdAt).toISOString())}`);
       if (!Array.isArray(transactions)) throw new BillingError('Payment lookup is unavailable. Try again shortly.', 502);
-      const match = transactions.find(value => value.metadata?.order_reference === proof.reference);
+      const match = transactions.find(value => metadata(value.metadata).order_reference === proof.reference || pageReferrerMatches(value, proof));
       if (match) {
         if (typeof match.reference !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(match.reference)) throw new BillingError('Invalid payment reference.', 502);
-        return this.paystack(`/transaction/verify/${encodeURIComponent(match.reference)}`);
+        const verified = await this.paystack(`/transaction/verify/${encodeURIComponent(match.reference)}`);
+        if (!verified || verified.reference !== match.reference) throw new BillingError('Invalid payment reference.', 502);
+        return verified;
       }
       if (transactions.length < 100) return null;
       if (Date.now() >= deadline) break;
@@ -105,8 +121,22 @@ export class PaymentGateway {
     const payment = await this.payment(proof);
     if (!payment || payment.status !== 'success') return { paid: false };
     const expected = this.metadata(proof);
+    const paymentMetadata = metadata(payment.metadata);
+    let metadataMatches = Object.entries(expected).every(([key, value]) => paymentMetadata[key] === value);
+    if (!metadataMatches && proof.mode === 'page' && pageReferrerMatches(payment, proof)) {
+      // Hosted pages retain checkout metadata on the page, while transactions contain only referrer.
+      // Resolve the page through the authenticated API and check its installation-bound checkout.
+      const conflicting = Object.entries(expected).some(([key, value]) => key in paymentMetadata && paymentMetadata[key] !== value);
+      if (!conflicting) {
+        const slug = proof.reference.toLowerCase();
+        const page = await this.paystack(`/page/${slug}`);
+        const pageMetadata = metadata(page?.metadata);
+        metadataMatches = page?.slug === slug && page.amount === proof.amount && page.currency === proof.currency &&
+          Object.entries(expected).every(([key, value]) => pageMetadata[key] === value);
+      }
+    }
     if (!payment.id || payment.amount !== proof.amount || payment.currency !== proof.currency ||
-        Object.entries(expected).some(([key, value]) => payment.metadata?.[key] !== value) ||
+        !metadataMatches ||
         (proof.mode === 'transaction' && payment.reference !== proof.reference))
       throw new BillingError('Payment details do not match this checkout.', 422);
     const paidAt = Date.parse(payment.paid_at || payment.paidAt || '');

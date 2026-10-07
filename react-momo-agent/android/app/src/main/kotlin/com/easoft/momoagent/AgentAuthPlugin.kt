@@ -41,6 +41,10 @@ class AgentAuthPlugin : Plugin() {
     private val keyAlias = "easoft_agent_biometric_v1"
     private val token = "EA-SOFT-AGENT-LOGIN-V1".toByteArray(Charsets.UTF_8)
     override fun load() { credentials = context.getSharedPreferences("agent_credentials", Context.MODE_PRIVATE) }
+    override fun handleOnResume() {
+        super.handleOnResume()
+        notifyListeners("appResumed", JSObject())
+    }
     private fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
     private fun decode(value: String) = Base64.decode(value, Base64.NO_WRAP)
     @Synchronized private fun installationDeviceId(): String {

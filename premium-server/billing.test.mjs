@@ -29,10 +29,11 @@ test('deployment cleanup deletes only obsolete SQLite files and refuses director
 });
 function fixture() {
   let now = Date.UTC(2026, 9, 6), sequence = 0;
-  const transactions = [], calls = [];
+  const transactions = [], calls = [], pages = new Map();
   const paystack = async (path, body) => {
     calls.push({ path, body });
-    if (path === '/page') return { slug: body.slug };
+    if (path === '/page') { pages.set(body.slug, { ...body }); return { slug: body.slug }; }
+    if (path.startsWith('/page/')) return pages.get(path.slice('/page/'.length));
     if (path === '/transaction/initialize') return { authorization_url: 'https://checkout.paystack.com/test-checkout' };
     if (path.startsWith('/transaction?')) {
       const page = Number(new URL('https://api.paystack.co' + path).searchParams.get('page'));
@@ -51,8 +52,58 @@ function fixture() {
     transactions.push(payment);
     return payment;
   };
-  return { gateway, calls, transactions, paystack, makeGateway, pay, purchaseProof, recoveryProof, advance: delta => { now += delta; } };
+  return { gateway, calls, transactions, pages, paystack, makeGateway, pay, purchaseProof, recoveryProof, advance: delta => { now += delta; } };
 }
+
+test('hosted Paystack payments with only referrer metadata verify against their authenticated page', async () => {
+  for (const host of ['paystack.shop', 'paystack.com']) {
+    const f = fixture(), checkout = await f.gateway.startPurchase(identity, callback);
+    const options = f.purchaseProof(checkout.purchaseToken);
+    const proof = f.gateway.proof(options, 'premium_30_days');
+    f.pay(options, 'premium_30_days', { metadata: { referrer: `https://${host}/pay/${proof.reference.toLowerCase()}` } });
+    const result = await f.gateway.verifyPurchase(options);
+    assert.equal(result.paid, true);
+    assert.equal(result.access.expiresAt - result.access.serverNow, MONTH);
+    assert.ok(f.calls.some(call => call.path === `/page/${proof.reference.toLowerCase()}`));
+    assert.ok(f.calls.some(call => call.path.startsWith('/transaction/verify/')));
+  }
+});
+
+test('encoded referrer metadata is supported without accepting unrelated or lookalike payment pages', async () => {
+  const f = fixture(), checkout = await f.gateway.startPurchase(identity, callback);
+  const options = f.purchaseProof(checkout.purchaseToken), proof = f.gateway.proof(options, 'premium_30_days');
+  const slug = proof.reference.toLowerCase();
+  const payment = f.pay(options);
+  for (const referrer of [`http://paystack.shop/pay/${slug}`, `https://paystack.shop.evil.test/pay/${slug}`,
+    `https://paystack.shop:8443/pay/${slug}`, `https://paystack.shop/pay/${slug}-other`,
+    `https://user@paystack.shop/pay/${slug}`, 'https://paystack.shop/pay/mam-' + 'b'.repeat(36)]) {
+    payment.metadata = { referrer };
+    assert.deepEqual(await f.gateway.verifyPurchase(options), { paid: false });
+  }
+  payment.metadata = JSON.stringify({ referrer: `https://paystack.shop/pay/${slug}` });
+  assert.equal((await f.gateway.verifyPurchase(options)).paid, true);
+});
+
+test('a hosted page payment cannot unlock another checkout, installation, or mismatched amount', async () => {
+  const f = fixture(), checkout = await f.gateway.startPurchase(identity, callback);
+  const options = f.purchaseProof(checkout.purchaseToken), proof = f.gateway.proof(options, 'premium_30_days');
+  const slug = proof.reference.toLowerCase(), page = f.pages.get(slug);
+  const payment = f.pay(options, 'premium_30_days', { metadata: { referrer: `https://paystack.shop/pay/${slug}` } });
+  const original = { ...page, metadata: { ...page.metadata } };
+  for (const changes of [{ amount: 1 }, { currency: 'NGN' }, { slug: 'other' },
+    { metadata: { ...original.metadata, installation_hash: 'b'.repeat(64) } },
+    { metadata: { ...original.metadata, phone_hash: 'b'.repeat(64) } },
+    { metadata: { ...original.metadata, purpose: 'premium_recovery' } }]) {
+    Object.assign(page, original, changes);
+    await assert.rejects(f.gateway.verifyPurchase(options), error => error.status === 422);
+  }
+  Object.assign(page, original);
+  payment.amount = 1;
+  await assert.rejects(f.gateway.verifyPurchase(options), error => error.status === 422);
+  payment.amount = 550;
+  payment.metadata.order_reference = 'MAM-' + 'b'.repeat(36);
+  await assert.rejects(f.gateway.verifyPurchase(options), error => error.status === 422);
+});
 
 test('checkout collects email on Paystack and exposes no account, password, or receipt records', async () => {
   const f = fixture();
@@ -213,7 +264,7 @@ test('HTTP gateway writes no files, blocks old account routes, and verifies Pays
     });
     const health = await call('/health');
     assert.equal(health.status, 200);
-    assert.deepEqual(await health.json(), { service: 'mom-manager', status: 'ok', paymentProtocol: 'stateless-v1' });
+    assert.deepEqual(await health.json(), { service: 'mom-manager', status: 'ok', paymentProtocol: 'stateless-v1', paymentVerification: 'hosted-page-v2' });
     assert.equal((await call('/access')).status, 410);
     assert.equal((await call('/auth/register', identity)).status, 410);
     assert.equal((await call('/payments/verify', {})).status, 410);

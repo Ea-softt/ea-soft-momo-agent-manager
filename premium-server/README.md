@@ -19,6 +19,8 @@ The payment button requests `/purchase/start` directly and opens its Paystack UR
 
 `/purchase/verify` checks the signature, expiry, and installation, looks up the transaction in Paystack's paginated history, and independently verifies the actual transaction reference. Amount, currency, metadata, purpose, and payment time must match. The response contains only the verified one-month grant. Android independently calls this endpoint over verified HTTPS before applying the month and marking the checkout reference as used. Repeated confirmation cannot add days twice. Historical receipts cannot restore days after reinstalling.
 
+Hosted-page transactions may contain only a `referrer` URL pointing to `paystack.shop` or `paystack.com`. The gateway matches the exact checkout slug, independently verifies the transaction, and fetches the page through Paystack's authenticated API to validate its checkout metadata, amount, and currency. It does not assume page metadata appears in the transaction response.
+
 Page lookup examines up to 1,000 recent successful transactions per verification. If that search is exhausted, the gateway asks the user to retry rather than granting access. Live Paystack checkout must still be tested with the owner's configured account and keys.
 
 `/payment/return` displays a return-to-app message and grants no access. `/paystack/webhook` may acknowledge correctly signed notifications but stores nothing and grants no access. The app verifies payment directly, so webhook delivery is not required to unlock Premium. Former account and subscription routes return HTTP 410, requiring the updated Android app.

@@ -38,6 +38,10 @@ adds 30 days; early renewals keep unused local days and each receipt counts once
 The payment button opens Paystack directly with no in-app activation, billing login,
 or receipt email screen. When no email is saved, Paystack's hosted payment page
 collects payment details; server verification unlocks access when the agent returns.
+Saved pending payments are checked on app startup, on return from the payment browser,
+and every six seconds while the app is visible, including delayed mobile-money payments.
+Payment confirmation is automatic: there is no Check payment button. A verified successful
+payment activates Premium and enables the services immediately, without another tap.
 Payment does not compare the app password with a Premium password. A temporary
 purchase token identifies the phone and checkout; only its verified payment saves
 offline access. The app password remains solely the local record sign-in.
