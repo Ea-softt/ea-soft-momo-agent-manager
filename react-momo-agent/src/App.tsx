@@ -212,9 +212,9 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   }, [transactions]);
 
   // Handle Cash In / Cash Out Submit
-  const handleInitiateTransaction = async (launchUssd: boolean) => {
-    if (!activeAction || startingRef.current || checkingRef.current) return;
-    if (activeAction !== 'CASH_IN' && !premiumActive) return;
+  const handleInitiateTransaction = async (launchUssd: boolean, action: CashTransactionType | null = activeAction) => {
+    if (!action || startingRef.current || checkingRef.current || savingRef.current || pendingConfirmation) return;
+    if (action !== 'CASH_IN' && !premiumActive) return;
     const pesewas = ghcInputToPesewas(amountInput);
     if (pesewas <= 0) {
       showToast('❌ Please enter a valid amount greater than GH₵ 0.00');
@@ -245,7 +245,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     catch { showToast('Could not save the transaction reference. Please try again.'); return; }
     finally { checkingRef.current = false; setStartingUssd(false); }
     const pending: PendingTransaction = {
-      type: activeAction, phone: phoneInput, amountPesewas: pesewas, provider: providerInput,
+      type: action, phone: phoneInput, amountPesewas: pesewas, provider: providerInput,
       reference: ref, ussdReference: launchUssd ? phoneInput.replace(/[\s()+-]/g, '').slice(-4) : undefined,
       notes: notesInput || undefined, ussdStarted: launchUssd
     };
@@ -257,7 +257,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       startingRef.current = true;
       setStartingUssd(true);
       try {
-        const result = await UssdService.start(providerInput, activeAction, phoneInput, pesewas, ref);
+        const result = await UssdService.start(providerInput, action, phoneInput, pesewas, ref);
         setUssdStatus(result.status);
       } catch (error) {
         try { clearPending(localStorage); } catch { /* Keep the recovery draft if cleanup is unavailable. */ }
@@ -276,6 +276,17 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     setAmountInput('');
     setPhoneInput('');
     setNotesInput('');
+  };
+
+  const startCashTransaction = (action: CashTransactionType) => {
+    if (startingRef.current || checkingRef.current || savingRef.current || pendingConfirmation) return;
+    if (action === 'CASH_OUT' && !premiumActive) return;
+    if (!/^0[0-9]{9}$/.test(phoneInput) || ghcInputToPesewas(amountInput) <= 0 ||
+        !UssdService.isAndroid() || UssdService.configurationError(providerInput, action)) {
+      setActiveAction(action);
+      return;
+    }
+    void handleInitiateTransaction(true, action);
   };
 
   const startFinancialService = async (action: 'PAY_TO_AGENT' | 'AIRTIME', network: 'MTN' | 'Telecel' | 'AT', phone: string, amount: string) => {
@@ -464,7 +475,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 <p className="home-balance-amount">{pesewasToGhc(balance.floatPesewas)}</p>
               </div>
             </div>
-            <div className="home-transaction-fields">
+            {!activeAction && <div className="home-transaction-fields">
               <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
                 onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} />
 
@@ -480,13 +491,14 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                   style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '20px', fontWeight: 'bold' }}
                 />
               </div>
-            </div>
+            </div>}
           </div>
 
           {/* Large Action Buttons */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <button
-              onClick={() => setActiveAction('CASH_IN')}
+              disabled={startingUssd || savingTransaction || !!pendingConfirmation}
+              onClick={() => startCashTransaction('CASH_IN')}
               style={{
                 height: '70px',
                 background: '#1b5e20',
@@ -500,8 +512,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             >
               📥 CASH IN (Deposit)
             </button>
-            <button disabled={!premiumActive}
-              onClick={() => setActiveAction('CASH_OUT')}
+            <button disabled={!premiumActive || startingUssd || savingTransaction || !!pendingConfirmation}
+              onClick={() => startCashTransaction('CASH_OUT')}
               style={{
                 height: '70px',
                 background: '#d84315',
@@ -862,7 +874,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               {activeAction === 'CASH_IN' ? '📥 Record Cash In (Deposit)' : '📤 Record Cash Out (Withdrawal)'}
             </h2>
 
-            {tab !== 'home' && <>
             <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
               onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} />
 
@@ -878,7 +889,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '20px', fontWeight: 'bold' }}
               />
             </div>
-            </>}
 
             <div style={{ marginBottom: '14px' }}>
               <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Detected network (check the agent SIM)</label>
