@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PaymentGateway, BillingError, verifyWebhook } from './gateway.mjs';
+import { AdminRegistry } from './admin.mjs';
 
 export function createBillingServer(config) {
   const publicUrl = new URL(config.publicUrl);
@@ -19,7 +20,8 @@ export function createBillingServer(config) {
     if (!response.ok || !result.status) throw new BillingError('Payment service is unavailable. Try again shortly.', 502);
     return result.data;
   });
-  const gateway = new PaymentGateway({ secret: config.secret, price: config.price, paystack, clock: config.clock });
+  const registry = config.admin ? new AdminRegistry({ ...config.admin, secret: config.secret, price: config.price, clock: config.clock }) : null;
+  const gateway = new PaymentGateway({ secret: config.secret, price: registry?.state.pricePesewas ?? config.price, paystack, clock: config.clock });
   const origins = new Set(config.origins);
   const limits = new Map();
   let paymentWork = 0;
@@ -42,7 +44,7 @@ export function createBillingServer(config) {
       const now = Date.now(), ip = req.socket.remoteAddress || 'unknown';
       // In-memory request limits contain only IP counts, never payment/user records.
       if (limits.size > 10_000) for (const [key, value] of limits) if (value.until <= now) limits.delete(key);
-      const authWork = path.startsWith('/auth/') || path === '/purchase/start' || path === '/recovery/start' || path === '/recovery/complete';
+      const authWork = path.startsWith('/auth/') || path === '/admin/login' || path === '/purchase/start' || path === '/recovery/start' || path === '/recovery/complete';
       const key = `${ip}:${authWork ? 'auth' : 'api'}`;
       const limit = limits.get(key);
       const bucket = limit && limit.until > now ? limit : { count: 0, until: now + 60_000 };
@@ -68,6 +70,24 @@ export function createBillingServer(config) {
       if (path === '/health' && req.method === 'GET') {
         send(200, { service: 'mom-manager', status: 'ok', paymentProtocol: 'stateless-v1', paymentVerification: 'hosted-page-v2' }); return;
       }
+      if (path === '/app/config' && req.method === 'GET') {
+        send(200, { pricePesewas: registry?.state.pricePesewas ?? gateway.price, reportingEnabled: !!registry, adminEnabled: !!registry }); return;
+      }
+      if (path === '/app/heartbeat' && req.method === 'POST') {
+        if (!registry) throw new BillingError('User reporting is not configured.', 503);
+        send(200, await registry.heartbeat(body)); return;
+      }
+      if (path === '/admin/login' && req.method === 'POST') {
+        if (!registry) throw new BillingError('Admin sign-in is not configured on the server.', 503);
+        send(200, await registry.login(body)); return;
+      }
+      if (path.startsWith('/admin/')) {
+        if (!registry) throw new BillingError('Admin is not configured on the server.', 503);
+        registry.authorize(req.headers.authorization);
+        if (path === '/admin/dashboard' && req.method === 'GET') { send(200, registry.dashboard()); return; }
+        if (path === '/admin/price' && req.method === 'POST') { send(200, await registry.setPrice(body)); return; }
+        throw new BillingError('Not found.', 404);
+      }
       const callback = new URL('payment/return', publicUrl).href;
       const operations = {
         '/purchase/start': () => gateway.startPurchase(body, callback),
@@ -79,7 +99,12 @@ export function createBillingServer(config) {
       if (req.method === 'POST' && Object.hasOwn(operations, path)) {
         if (paymentWork >= 4) throw new BillingError('Payment service is busy. Try again shortly.', 503);
         paymentWork++;
-        try { send(200, await operations[path]()); } finally { paymentWork--; }
+        try {
+          gateway.price = registry?.state.pricePesewas ?? gateway.price;
+          const result = await operations[path]();
+          if (registry && result.paid && result.access) await registry.recordPayment(body, result.access);
+          send(200, result);
+        } finally { paymentWork--; }
         return;
       }
       if (path.startsWith('/auth/') || path.startsWith('/payments/') || path === '/device/bind' || path === '/access')
@@ -98,6 +123,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const server = createBillingServer({
     publicUrl: process.env.PUBLIC_URL, secret: process.env.PAYSTACK_SECRET_KEY,
     price: Number(process.env.MONTHLY_PRICE_PESEWAS || 550),
+    ...(process.env.ADMIN_PASSWORD_HASH ? { admin: { phone: process.env.ADMIN_PHONE, passwordHash: process.env.ADMIN_PASSWORD_HASH, file: resolve(process.env.ADMIN_DATA_PATH || './data/admin.json') } } : {}),
     origins: (process.env.ALLOWED_ORIGINS || 'https://localhost').split(',').map(value => value.trim())
   });
   server.listen(Number(process.env.PORT || 8787), process.env.HOST || '127.0.0.1', () => console.log('Premium billing server is listening.'));

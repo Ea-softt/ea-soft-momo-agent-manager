@@ -1,6 +1,8 @@
 ﻿# Paystack payment gateway
 
-Premium costs **GH₵5.50 for 30 days**. This server only creates Paystack checkout and verifies payment through Paystack's API. It does not use a database or save receipts, accounts, passwords, payment sessions, or Premium day balances. Payment history stays in Paystack. Phone numbers and payment data are processed transiently to create and verify checkout; they are not logged by this application. Only temporary IP request counts and active-request counts are held in memory for rate limiting.
+Premium initially costs **GH₵5.50 for 30 days**. The optional [admin area](ADMIN.md) lets **0541021978** sign in on the same app login screen, change the price, and view user counts, Premium status and recent activity. Enabling it adds a private persistent user/activity registry and verified payment reference identifiers; read the setup and storage details before deployment.
+
+With admin disabled, this server only creates Paystack checkout and verifies payment through Paystack's API. It does not use a database or save receipts, accounts, passwords, payment sessions, or Premium day balances. Payment history stays in Paystack. Phone numbers and payment data are processed transiently to create and verify checkout; they are not logged by this application. Only temporary IP request counts and active-request counts are held in memory for rate limiting.
 
 Premium days and applied payment references stay in protected Android storage, outside financial backups. New installations start at **0 days**. Reinstalling or clearing app data removes the local balance and installation identity. Only a new purchase can grant days on that installation. Restarting or updating the app keeps its unused days, and each paid checkout adds 30 days only once.
 
@@ -27,13 +29,13 @@ Page lookup examines up to 1,000 recent successful transactions per verification
 
 ## Paid local password recovery
 
-`/recovery/start` initializes a GH₵5.50 Paystack payment using the receipt email and a signed capability specific to recovery. `/recovery/verify` and `/recovery/complete` only verify this payment. The gateway does not receive the new password or manage any login account.
+`/recovery/start` initializes a Paystack payment at the current Premium price using the receipt email and a signed capability specific to recovery. `/recovery/verify` and `/recovery/complete` verify this payment and, when admin is enabled, update reporting. The gateway does not receive the agent's new password or manage the device's login account.
 
 Android requires the configured local sign-in number, independently verifies the recovery payment through the allowlisted gateway, changes its private password hash, disables the old fingerprint credential, and adds one month locally. Financial records remain intact. A used recovery payment cannot choose a different password; retrying an interrupted completion requires the same password. Re-enable fingerprint in Settings afterward. Browser previews do not support paid local-password recovery.
 
 ## Upgrade and remove old server storage
 
-Deploy the new server and Android app together. Upload `gateway.mjs`, `server.mjs`, `start.mjs`, `package.json`, `billing.test.mjs`, and `remove-legacy-storage.mjs` into `/var/www/mom-manager/`. Preserve your `.env` and Paystack key.
+Deploy the new server and Android app together. Upload `gateway.mjs`, `server.mjs`, `start.mjs`, `admin.mjs`, `admin.test.mjs`, `hash-admin-password.mjs`, `ADMIN.md`, `package.json`, `billing.test.mjs`, and `remove-legacy-storage.mjs` into `/var/www/mom-manager/`. Preserve your `.env`, admin registry and Paystack key.
 
 Stop the old process before removing its obsolete SQLite database. The cleanup command uses the existing `DATABASE_PATH` from `.env`, or `./data/premium.sqlite` when unset. It deletes only that database and its SQLite journal files, including the old server accounts and receipts. It refuses directories, symbolic links, and paths without a SQLite file extension. Configure the old database's exact path before running cleanup if you previously used another location.
 
@@ -45,7 +47,7 @@ npm test
 pm2 restart mom-manager --update-env
 ```
 
-Remove any other legacy billing database copies or backups from this server if payment records must exist only in Paystack. The new gateway never creates replacement storage. Old `billing.mjs` is obsolete and is no longer imported. `DATABASE_PATH` can be removed from `.env` after cleanup. Do not restart or change `ea-soft-api`.
+Remove any other legacy billing database copies or backups from this server if payment records must exist only in Paystack. The stateless mode creates no replacement storage; enabling admin deliberately creates the reporting registry described in [ADMIN.md](ADMIN.md). Preserve that registry during upgrades. Old `billing.mjs` is obsolete and is no longer imported. `DATABASE_PATH` can be removed from `.env` after cleanup. Do not restart or change `ea-soft-api`.
 
 Run `npm run check:paystack` for a read-only key check. Tests simulate Paystack checkout, pending/failed payment, mismatched amounts and metadata, signed capability tampering, restart, reinstall, pagination, local one-use recovery policy, and absence of server database writes. Test real checkout on Android before publishing the updated app.
 

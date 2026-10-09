@@ -36,7 +36,7 @@ export const RecoveryService = {
   async start(phone: string, email: string) {
     await deviceId();
     const value = await native.startPaidRecovery({ server: premiumServerUrl, phone, email });
-    if (value.phone !== phone || !isPaymentCapability(value.recoveryToken) || value.pricePesewas !== 550) throw new Error('Invalid recovery checkout.');
+    if (value.phone !== phone || !isPaymentCapability(value.recoveryToken) || !Number.isSafeInteger(value.pricePesewas) || value.pricePesewas <= 0) throw new Error('Invalid recovery checkout.');
     const url = new URL(value.url);
     if (url.protocol !== 'https:' || url.hostname !== 'checkout.paystack.com') throw new Error('Invalid recovery payment address.');
     // Retain only the opaque, short-lived payment proof; never retain a password.

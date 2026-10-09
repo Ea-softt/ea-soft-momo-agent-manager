@@ -58,7 +58,7 @@ export class PaymentGateway {
     if (!value || value.phone !== identity.phone || value.deviceHash !== identity.deviceHash || value.purpose !== purpose ||
         !/^MAM-[a-f0-9]{36}$/.test(value.reference || '') || !['page', 'transaction'].includes(value.mode) ||
         !Number.isSafeInteger(value.createdAt) || !Number.isSafeInteger(value.expiresAt) ||
-        value.expiresAt !== value.createdAt + DAY || value.amount !== this.price || value.currency !== 'GHS')
+        value.expiresAt !== value.createdAt + DAY || !Number.isSafeInteger(value.amount) || value.amount <= 0 || value.currency !== 'GHS')
       throw new BillingError('Payment does not belong to this phone and installation.', 403);
     if (value.expiresAt <= this.clock()) throw new BillingError('Payment session expired. Start payment again.', 410);
     return value;
@@ -86,13 +86,13 @@ export class PaymentGateway {
     } else {
       const slug = proof.reference.toLowerCase();
       const page = await this.paystack('/page', { name: 'MoMo Agent Manager Premium',
-        description: 'GH₵5.50 for 30 days of Premium access', amount: proof.amount, currency: proof.currency,
+        description: `GH₵${(proof.amount / 100).toFixed(2)} for 30 days of Premium access`, amount: proof.amount, currency: proof.currency,
         fixed_amount: true, slug, type: 'payment', redirect_url: callbackUrl, metadata: this.metadata(proof) });
       if (page.slug !== slug) throw new BillingError('Invalid payment page.', 502);
       url = `https://paystack.com/pay/${slug}`;
     }
     const token = this.sign(proof);
-    return { url, phone: identity.phone, pricePesewas: this.price,
+    return { url, phone: identity.phone, pricePesewas: proof.amount,
       ...(direct ? { recoveryToken: token } : { purchaseToken: token }) };
   }
   startPurchase(options, callbackUrl) { return this.start(options, callbackUrl, 'premium_30_days'); }

@@ -1,0 +1,42 @@
+# Admin setup
+
+The app uses its existing phone/password screen for both Agent and Admin sign-in, without a role dropdown. Enter **0541021978** in the Agent contact number field and use the server-configured password to sign in as admin. Only that number contacts the server during sign-in; all other numbers use the existing offline agent authentication. Admin authorization is checked on the server; changing the local login or request role cannot grant admin rights. An admin session lasts one hour and stays in memory in the app, not in financial backups or local storage.
+
+## Configure the server
+
+Deploy the updated backend files, including `admin.mjs`, `admin.test.mjs`, and `hash-admin-password.mjs`. The deployment helper includes them. Configure these server-private settings in `.env`:
+
+```dotenv
+ADMIN_PHONE=0541021978
+ADMIN_PASSWORD_HASH=<generated hash>
+ADMIN_DATA_PATH=./data/admin.json
+```
+
+Generate the hash in the server terminal. Use the same password as your agent login if you want matching credentials; the server cannot read the password saved on your phone. Use 12–128 characters. This Bash command reads it without echoing and prints only its hash:
+
+```bash
+read -rs -p 'Admin password: ' momo_admin_password
+printf '\n'
+printf '%s' "$momo_admin_password" | npm run admin:hash-password --silent
+unset momo_admin_password
+```
+
+Copy the resulting `scrypt:...` value into `ADMIN_PASSWORD_HASH`, preserve the existing Paystack secret and configuration, then restart only the `mom-manager` process with its updated environment. Changing the admin password hash invalidates existing admin sessions. Leaving the hash empty disables the admin registry and retains the existing stateless gateway behavior.
+
+Build and sync the updated Android app so Admin sign-in and user reporting are available. No deployment or app release is performed by creating these source files.
+
+## Dashboard behavior
+
+- Price changes persist in `admin.json` and apply to new checkout sessions. Existing signed checkouts retain their original amount, even after restart. Paid days already granted do not change. `MONTHLY_PRICE_PESEWAS` supplies the initial price only; the saved admin price takes precedence thereafter.
+- Users are grouped by their app sign-in phone number. The count begins with updated apps that connect; previously installed apps are not a historical inventory. The number and company name are app-reported, not proof of phone ownership.
+- Activity is separate from Premium: Active means an app was seen within 24 hours. Foreground apps report every five minutes and on return to the app. Hidden, closed or offline apps do not send activity. Inactive does not mean an account is disabled.
+- Premium shows the latest protected local app status report or a newly verified payment, with the source labelled. Reports do not grant access and are not independently verified by the server. Existing local paid days can appear through reporting; old payment history is not imported. Expiry continues to progress when users are offline, but reinstallations and other offline changes appear only after reconnection. A user is shown as Premium-valid if any tracked installation has a valid reported or verified paid period.
+- Verified purchase and recovery references are recorded once per installation for reporting and accumulated expiry. Payment verification remains through Paystack. Server reporting never restores or grants local Premium days after reinstalling.
+
+## Storage and endpoints
+
+With admin enabled the server now persists phone numbers, company names, installation hashes, activity timestamps, reported/verified Premium expiry, verified payment reference identifiers, and the chosen price. It does not store customer financial transactions, MoMo PINs, agent passwords, checkout tokens, card details, or full Paystack receipts. Keep the data directory private and back up `admin.json`; it is excluded from Git. Reporting stores the SHA-256 hash of the installation identity, not its raw value.
+
+`GET /app/config` exposes the current price and feature availability. `POST /app/heartbeat` accepts installation reports. `POST /admin/login` validates the configured phone/password and returns a short-lived bearer session. `GET /admin/dashboard` and `POST /admin/price` require that session. Do not put the admin password hash or Paystack secret in a `VITE_` variable or the APK.
+
+Run `npm test` in this directory and `npm run build` from the repository root before deploying. Test the configured credentials and a live Android checkout after deployment.

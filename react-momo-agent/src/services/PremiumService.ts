@@ -34,6 +34,16 @@ async function phoneDeviceId() {
   return deviceId;
 }
 export const PremiumService = {
+  async deviceIdentity() {
+    if (android()) return phoneDeviceId();
+    const key = 'momo_reporting_installation';
+    let deviceId = localStorage.getItem(key);
+    if (!deviceId || !/^[a-f0-9]{64}$/.test(deviceId)) {
+      deviceId = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(key, deviceId);
+    }
+    return deviceId;
+  },
   async onResume(callback: () => void): Promise<PluginListenerHandle> {
     return android() ? native.addListener('appResumed', callback) : { remove: async () => {} };
   },

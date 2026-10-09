@@ -4,6 +4,8 @@ import { PremiumContext } from '../services/PremiumContext';
 import { hasPaidAccess } from '../services/premiumAccess';
 import { isPurchaseSession } from '../services/paymentCapability';
 import { watchPaymentConfirmation } from '../services/paymentConfirmation';
+import { AdminService, appRequest } from '../services/AdminService';
+import { db } from '../database/database';
 
 const DAY = 86_400_000;
 interface PendingPurchase { purchaseToken: string; url: string }
@@ -23,6 +25,7 @@ export function PremiumGate({ phone, children }: {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const [paymentMessage, setPaymentMessage] = useState('');
+  const [currentPrice, setCurrentPrice] = useState<number | null>(null);
   const mounted = useRef(true);
   const inFlight = useRef(false);
   const checkedAt = useRef(0);
@@ -64,6 +67,31 @@ export function PremiumGate({ phone, children }: {
       if (mounted.current) setChecking(false);
     }
   };
+  useEffect(() => {
+    let alive = true, reporting = false;
+    const sync = async () => {
+      if (!premiumConfigured || reporting || document.visibilityState === 'hidden') return;
+      reporting = true;
+      try {
+        const config = await AdminService.config();
+        if (!alive) return;
+        if (Number.isSafeInteger(config.pricePesewas) && config.pricePesewas > 0) setCurrentPrice(config.pricePesewas);
+        if (config.reportingEnabled) {
+          const deviceId = await PremiumService.deviceIdentity();
+          const localAccess = await PremiumService.offlineAccess(phone);
+          const premiumRemainingMs = localAccess?.plan === 'PREMIUM' ? Math.max(0, Math.floor(localAccess.expiresAt - localAccess.serverNow)) : 0;
+          if (alive) await appRequest('/app/heartbeat', { phone, deviceId, companyName: db.getSettings().companyName, premiumRemainingMs });
+        }
+      } catch { /* Reporting must never prevent offline sign-in or transactions. */ }
+      finally { reporting = false; }
+    };
+    void sync();
+    const timer = window.setInterval(() => void sync(), 5 * 60_000);
+    const visible = () => { if (document.visibilityState === 'visible') void sync(); };
+    document.addEventListener('visibilitychange', visible);
+    const resume = PremiumService.onResume(visible).catch(() => null);
+    return () => { alive = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', visible); void resume.then(listener => listener?.remove()); };
+  }, [phone]);
   useEffect(() => {
     mounted.current = true;
     if (premiumConfigured) void readLocal();
@@ -111,7 +139,8 @@ export function PremiumGate({ phone, children }: {
     finally { setBusy(false); }
   };
   const active = premiumConfigured && hasPaidAccess(access, remaining);
-  const price = access ? `GHS ${(access.pricePesewas / 100).toFixed(2)}` : 'GHS 5.50';
+  const pricePesewas = currentPrice ?? access?.pricePesewas;
+  const price = pricePesewas ? `GHS ${(pricePesewas / 100).toFixed(2)}` : 'Premium';
   return <PremiumContext.Provider value={active}>
     <div className="premium-content">
       {(!active || remaining <= 5 * DAY) && <div className="premium-banner premium-reminder">

@@ -15,8 +15,8 @@ foreach ($command in @('ssh', 'scp', 'tar')) {
     if (-not (Get-Command $command -ErrorAction SilentlyContinue)) { throw "Install $command first." }
 }
 $sourceDirectory = Split-Path -Parent $PSScriptRoot
-$files = @('gateway.mjs', 'server.mjs', 'start.mjs', 'package.json', 'billing.test.mjs',
-    'check-paystack.mjs', 'remove-legacy-storage.mjs', 'README.md')
+$files = @('gateway.mjs', 'server.mjs', 'start.mjs', 'admin.mjs', 'admin.test.mjs', 'hash-admin-password.mjs', 'package.json', 'billing.test.mjs',
+    'check-paystack.mjs', 'remove-legacy-storage.mjs', 'README.md', 'ADMIN.md')
 foreach ($file in $files) {
     if (-not (Test-Path -LiteralPath (Join-Path $sourceDirectory $file) -PathType Leaf)) { throw "Missing $file" }
 }
@@ -44,7 +44,7 @@ tar -xzf gateway.tar.gz
 node -e 'const [major,minor]=process.versions.node.split(".").map(Number); if(major<22 || (major===22 && minor<13)) { console.error("Node 22.13 or later is required."); process.exit(1); }'
 npm test
 node --env-file="$app_dir/.env" check-paystack.mjs
-node --env-file="$app_dir/.env" --input-type=module -e 'if(process.env.PUBLIC_URL?.replace(/\/$/, "")!=="https://104.248.239.23/premium" || Number(process.env.MONTHLY_PRICE_PESEWAS || 550)!==550) { console.error("Check PUBLIC_URL and MONTHLY_PRICE_PESEWAS in the server .env."); process.exit(1); }'
+node --env-file="$app_dir/.env" --input-type=module -e 'const price=Number(process.env.MONTHLY_PRICE_PESEWAS || 550); if(process.env.PUBLIC_URL?.replace(/\/$/, "")!=="https://104.248.239.23/premium" || !Number.isSafeInteger(price) || price<1 || price>100000000) { console.error("Check PUBLIC_URL and MONTHLY_PRICE_PESEWAS in the server .env."); process.exit(1); }'
 if [ "$apply" != 'yes' ]; then
   echo 'Staging and checks passed. The running backend has not changed.'
   exit 0
@@ -55,7 +55,7 @@ fi
 command -v pm2 >/dev/null
 # Inspect only this app's process settings; never print PM2 environment variables.
 pm2 jlist | node --input-type=module -e 'let input=""; for await (const chunk of process.stdin) input+=chunk; const apps=JSON.parse(input).filter(p=>p.name==="mom-manager"); const root=process.argv[1]; if(apps.length!==1 || apps[0].pm2_env.pm_cwd!==root || ![root+"/start.mjs", root+"/server.mjs"].includes(apps[0].pm2_env.pm_exec_path)) { console.error("mom-manager must run start.mjs or server.mjs from the specified app directory. No process changed."); process.exit(1); }' "$app_dir"
-files=(gateway.mjs server.mjs start.mjs package.json billing.test.mjs check-paystack.mjs remove-legacy-storage.mjs README.md)
+files=(gateway.mjs server.mjs start.mjs admin.mjs admin.test.mjs hash-admin-password.mjs package.json billing.test.mjs check-paystack.mjs remove-legacy-storage.mjs README.md ADMIN.md)
 backup="$stage/previous-code"
 mkdir "$backup"
 for file in "${files[@]}"; do
