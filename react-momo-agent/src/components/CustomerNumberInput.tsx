@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { Check } from 'lucide-react';
 import { customerSuggestions, normalizeCustomerNumber } from '../utils/customerNumbers';
+import { playConfirmationSound } from '../utils/confirmationSound';
 
 export function CustomerNumberInput({ value, numbers, onChange, onSelect, onRemember, onClear, label = 'Customer Phone Number' }: {
   value: string; numbers: string[]; onChange: (phone: string) => void;
@@ -12,21 +14,27 @@ export function CustomerNumberInput({ value, numbers, onChange, onSelect, onReme
   const [inputError, setInputError] = useState('');
   const suggestions = customerSuggestions(numbers, value);
   const visible = open && suggestions.length > 0;
+  const valid = /^0[0-9]{9}$/.test(value) && !inputError;
+  const changePhone = (phone: string) => {
+    onChange(phone);
+    if (phone !== value && /^0[0-9]{9}$/.test(phone)) void playConfirmationSound();
+  };
   const select = (phone: string) => {
-    onChange(phone); onRemember(phone); setOpen(false); setHighlight(-1); setInputError(''); onSelect();
+    changePhone(phone); onRemember(phone); setOpen(false); setHighlight(-1); setInputError(''); onSelect();
   };
   return <div style={{ marginBottom: '14px' }} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setOpen(false); onRemember(value); }
   }}>
     <label htmlFor="customer-phone" style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>{label}</label>
-    <input id="customer-phone" type="tel" inputMode="numeric" autoComplete="off" placeholder="0241234567"
+    <div style={{ position: 'relative' }}>
+    <input id="customer-phone" className={valid ? 'customer-phone-valid' : undefined} type="tel" inputMode="numeric" autoComplete="off" placeholder="0241234567"
       maxLength={10} minLength={10} pattern="0[0-9]{9}" required aria-describedby="customer-phone-hint"
       value={value} role="combobox" aria-autocomplete="list" aria-expanded={visible} aria-controls="saved-customer-numbers"
       aria-activedescendant={visible && highlight >= 0 ? `saved-phone-${suggestions[highlight]}` : undefined}
       onFocus={() => { setOpen(true); setHighlight(-1); }}
       onChange={event => {
         const digits = event.target.value.replace(/[^0-9]/g, '');
-        if (digits.length <= 10) onChange(digits);
+        if (digits.length <= 10) changePhone(digits);
         setInputError(''); setOpen(true); setHighlight(-1);
       }}
       onPaste={event => {
@@ -34,7 +42,7 @@ export function CustomerNumberInput({ value, numbers, onChange, onSelect, onReme
         const pasted = event.clipboardData.getData('text').trim();
         const normalized = normalizeCustomerNumber(pasted);
         if (normalized) {
-          onChange(normalized); setInputError(''); setOpen(true); setHighlight(-1);
+          changePhone(normalized); setInputError(''); setOpen(true); setHighlight(-1);
         } else {
           setInputError('Paste a complete 10-digit customer number, starting with 0.');
         }
@@ -45,7 +53,11 @@ export function CustomerNumberInput({ value, numbers, onChange, onSelect, onReme
         if (event.key === 'ArrowUp' && visible) { event.preventDefault(); setHighlight(index => Math.max(0, index - 1)); }
         if (event.key === 'Enter' && visible && highlight >= 0) { event.preventDefault(); select(suggestions[highlight]); }
       }}
-      style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '16px' }} />
+      style={{ width: '100%', padding: '10px', borderRadius: '10px', border: `1px solid ${valid ? '#86efac' : 'var(--border)'}`, boxShadow: valid ? '0 0 0 1px #86efac' : undefined, fontSize: '16px' }} />
+      {valid && <span role="img" aria-label="Valid 10-digit phone number" style={{ position: 'absolute', top: '-7px', right: '8px', width: '20px', height: '20px', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '50%', background: '#86efac', color: '#14532d', pointerEvents: 'none' }}>
+        <Check size={14} strokeWidth={3} aria-hidden="true" />
+      </span>}
+    </div>
     <p style={{ marginTop: '6px', fontSize: '12px', color: 'var(--muted)' }}>
       <span id="customer-phone-hint" style={{ color: inputError ? 'var(--danger)' : 'var(--muted)' }}>{inputError || '10 digits, starting with 0.'}</span>
       {onClear && <button type="button" onClick={() => {
