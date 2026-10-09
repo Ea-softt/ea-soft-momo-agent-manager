@@ -30,7 +30,7 @@ import { clearPending, readPending, savePending } from './services/pendingTransa
 import type { PendingTransaction } from './services/pendingTransaction';
 import { matchedCarrierResult } from './services/carrierResult';
 import { CustomerNumberInput } from './components/CustomerNumberInput';
-import { Home, History, ClipboardCheck, Settings, Sun, Moon } from 'lucide-react';
+import { History, ClipboardCheck, Settings, Sun, Moon, X } from 'lucide-react';
 import { AgentProfileForm } from './components/AgentProfileForm';
 import { SecuritySettings } from './components/SecuritySettings';
 import { AgentServicesMenu } from './components/AgentServicesMenu';
@@ -132,6 +132,11 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     setPhoneInput(phone);
     const detected = detectProvider(phone);
     if (detected !== 'Other') setProviderInput(detected);
+  };
+
+  const clearTransactionForm = () => {
+    setPhoneInput(''); setAmountInput('');
+    amountFieldRef.current?.focus();
   };
 
   const saveTheme = async (mode: ThemeMode) => {
@@ -466,7 +471,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             <AgentServicesMenu defaultNetwork={settings.defaultProvider} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} onStartFinancial={startFinancialService}
               navigation={<>
                 {([
-                  { id: 'home', label: 'Home', icon: Home },
                   { id: 'transactions', label: 'History', icon: History },
                   { id: 'closing', label: 'Closing', icon: ClipboardCheck },
                   { id: 'settings', label: 'Settings', icon: Settings }
@@ -519,7 +523,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 />
               </div>
               <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
-                onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} />
+                onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} onClear={clearTransactionForm} />
             </div>}
           </div>
 
@@ -633,6 +637,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       {/* TAB CONTENT: TRANSACTIONS (Search & Filtering) */}
       {tab === 'transactions' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div className="agent-service-heading">
+            <h2 style={{ fontSize: '18px', fontWeight: 'bold' }}>History</h2>
+            <button type="button" className="agent-menu-trigger" aria-label="Close History" onClick={() => setTab('home')}><X size={22} aria-hidden="true" /></button>
+          </div>
           {/* Search Box */}
           <input
             type="text"
@@ -756,7 +764,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       {/* TAB CONTENT: DAILY CLOSING */}
       {tab === 'closing' && (
         <div style={{ background: 'var(--surface)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border)' }}>
-          <h2 style={{ fontSize: '18px', fontWeight: 'bold', marginBottom: '10px' }}>Daily Reconciliation & Closing</h2>
+          <div className="agent-service-heading">
+            <h2 style={{ fontSize: '18px', fontWeight: 'bold' }}>Daily Reconciliation & Closing</h2>
+            <button type="button" className="agent-menu-trigger" aria-label="Close Closing" onClick={() => setTab('home')}><X size={22} aria-hidden="true" /></button>
+          </div>
           <p style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '16px' }}>Count your cash and check SIM float for {todayDateString()}.</p>
 
           <div style={{ marginBottom: '16px' }}>
@@ -821,6 +832,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       {/* TAB CONTENT: SETTINGS & BACKUP */}
       {tab === 'settings' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div className="agent-service-heading">
+            <h2 style={{ fontSize: '18px', fontWeight: 'bold' }}>Settings</h2>
+            <button type="button" className="agent-menu-trigger" aria-label="Close Settings" onClick={() => setTab('home')}><X size={22} aria-hidden="true" /></button>
+          </div>
           <AgentProfileForm initial={settings} onSave={async profile => {
             await db.setAgentProfile(profile); refreshData();
           }} />
@@ -935,7 +950,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 />
               </div>
               <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
-                onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} />
+                onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} onClear={clearTransactionForm} />
             </div>
 
             <div style={{ marginBottom: '14px' }}>

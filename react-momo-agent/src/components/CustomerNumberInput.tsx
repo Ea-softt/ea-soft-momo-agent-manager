@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { customerSuggestions, normalizeCustomerNumber } from '../utils/customerNumbers';
 
-export function CustomerNumberInput({ value, numbers, onChange, onSelect, onRemember, label = 'Customer Phone Number' }: {
+export function CustomerNumberInput({ value, numbers, onChange, onSelect, onRemember, onClear, label = 'Customer Phone Number' }: {
   value: string; numbers: string[]; onChange: (phone: string) => void;
   onSelect: () => void; onRemember: (phone: string) => void;
   label?: string;
+  onClear?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
@@ -45,8 +46,11 @@ export function CustomerNumberInput({ value, numbers, onChange, onSelect, onReme
         if (event.key === 'Enter' && visible && highlight >= 0) { event.preventDefault(); select(suggestions[highlight]); }
       }}
       style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '16px' }} />
-    <p id="customer-phone-hint" style={{ marginTop: '6px', fontSize: '12px', color: inputError ? 'var(--danger)' : 'var(--muted)' }}>
-      {inputError || '10 digits, starting with 0.'}
+    <p style={{ marginTop: '6px', fontSize: '12px', color: 'var(--muted)' }}>
+      <span id="customer-phone-hint" style={{ color: inputError ? 'var(--danger)' : 'var(--muted)' }}>{inputError || '10 digits, starting with 0.'}</span>
+      {onClear && <button type="button" onClick={() => {
+        setOpen(false); setHighlight(-1); setInputError(''); onClear();
+      }} style={{ marginLeft: '6px', padding: '2px 6px', fontSize: 'inherit', border: '1px solid var(--danger)', borderRadius: '5px', background: 'var(--danger-soft)', color: 'var(--danger)', cursor: 'pointer' }}>Clear form</button>}
     </p>
     {visible && <>
       <p style={{ margin: '6px 0 4px', fontSize: '12px', color: 'var(--muted)' }}>Saved customers — select a number</p>

@@ -106,7 +106,7 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
         <Menu size={22} aria-hidden="true" />
       </button>
       {open && <nav id="agent-service-options" className="agent-service-options" aria-label="Agent services">
-        {services.map((service, index) => <button key={service.label} ref={index === 0 ? firstItem : undefined}
+        {services.filter(service => service.action !== 'PAY_TO_AGENT').map((service, index) => <button key={service.label} ref={index === 0 ? firstItem : undefined}
           type="button" disabled={!premiumActive || transactionPending} onClick={() => {
             setSelected(service.label); setOpen(false); setError(''); setLaunched(false);
             setPhone(''); setAmount(''); setServiceStatus('idle');
