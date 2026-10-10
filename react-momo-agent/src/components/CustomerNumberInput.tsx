@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { Check } from 'lucide-react';
 import { customerSuggestions, normalizeCustomerNumber } from '../utils/customerNumbers';
 import { playConfirmationSound } from '../utils/confirmationSound';
 
-export function CustomerNumberInput({ value, numbers, onChange, onSelect, onRemember, onClear, label = 'Customer Phone Number' }: {
+export function CustomerNumberInput({ value, numbers, onChange, onSelect, onRemember, onClear, inputRef, autoFocus = false, label = 'Customer Phone Number' }: {
   value: string; numbers: string[]; onChange: (phone: string) => void;
   onSelect: () => void; onRemember: (phone: string) => void;
   label?: string;
   onClear?: () => void;
+  inputRef?: Ref<HTMLInputElement>;
+  autoFocus?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
@@ -17,32 +19,37 @@ export function CustomerNumberInput({ value, numbers, onChange, onSelect, onReme
   const valid = /^0[0-9]{9}$/.test(value) && !inputError;
   const changePhone = (phone: string) => {
     onChange(phone);
-    if (phone !== value && /^0[0-9]{9}$/.test(phone)) void playConfirmationSound();
+    if (phone !== value && /^0[0-9]{9}$/.test(phone)) {
+      void playConfirmationSound();
+      onRemember(phone);
+      setOpen(false); setHighlight(-1); setInputError(''); onSelect();
+    }
   };
   const select = (phone: string) => {
-    changePhone(phone); onRemember(phone); setOpen(false); setHighlight(-1); setInputError(''); onSelect();
+    changePhone(phone); setOpen(false); setHighlight(-1); setInputError('');
+    if (phone === value) { onRemember(phone); onSelect(); }
   };
   return <div style={{ marginBottom: '14px' }} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setOpen(false); onRemember(value); }
   }}>
     <label htmlFor="customer-phone" style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>{label}</label>
     <div style={{ position: 'relative' }}>
-    <input id="customer-phone" className={valid ? 'customer-phone-valid' : undefined} type="tel" inputMode="numeric" autoComplete="off" placeholder="0241234567"
+    <input ref={inputRef} autoFocus={autoFocus} id="customer-phone" className={valid ? 'customer-phone-valid' : undefined} type="tel" inputMode="numeric" autoComplete="off" placeholder="0241234567"
       maxLength={10} minLength={10} pattern="0[0-9]{9}" required aria-describedby="customer-phone-hint"
       value={value} role="combobox" aria-autocomplete="list" aria-expanded={visible} aria-controls="saved-customer-numbers"
       aria-activedescendant={visible && highlight >= 0 ? `saved-phone-${suggestions[highlight]}` : undefined}
       onFocus={() => { setOpen(true); setHighlight(-1); }}
       onChange={event => {
         const digits = event.target.value.replace(/[^0-9]/g, '');
+        setInputError(''); setOpen(!/^0[0-9]{9}$/.test(digits)); setHighlight(-1);
         if (digits.length <= 10) changePhone(digits);
-        setInputError(''); setOpen(true); setHighlight(-1);
       }}
       onPaste={event => {
         event.preventDefault();
         const pasted = event.clipboardData.getData('text').trim();
         const normalized = normalizeCustomerNumber(pasted);
         if (normalized) {
-          changePhone(normalized); setInputError(''); setOpen(true); setHighlight(-1);
+          setInputError(''); setHighlight(-1); changePhone(normalized); setOpen(false);
         } else {
           setInputError('Paste a complete 10-digit customer number, starting with 0.');
         }

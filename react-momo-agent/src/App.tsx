@@ -30,6 +30,8 @@ import { clearPending, readPending, savePending } from './services/pendingTransa
 import type { PendingTransaction } from './services/pendingTransaction';
 import { matchedCarrierResult } from './services/carrierResult';
 import { CustomerNumberInput } from './components/CustomerNumberInput';
+import { TransactionAmountInput } from './components/TransactionAmountInput';
+import { areAlarmsEnabled, setAlarmsEnabled } from './utils/confirmationSound';
 import { History, ClipboardCheck, Settings, Sun, Moon, X } from 'lucide-react';
 import { AgentProfileForm } from './components/AgentProfileForm';
 import { SecuritySettings } from './components/SecuritySettings';
@@ -68,7 +70,9 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [phoneInput, setPhoneInput] = useState('');
   const [savedCustomers, setSavedCustomers] = useState(() => db.getSavedCustomerNumbers());
   const amountFieldRef = useRef<HTMLInputElement>(null);
+  const customerFieldRef = useRef<HTMLInputElement>(null);
   const [amountInput, setAmountInput] = useState('');
+  const [alarmsEnabled, setAlarmPreference] = useState(areAlarmsEnabled);
   const [providerInput, setProviderInput] = useState<'MTN' | 'Telecel' | 'AT' | 'Other'>('MTN');
   const [notesInput, setNotesInput] = useState('');
   const [startingUssd, setStartingUssd] = useState(false);
@@ -136,7 +140,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
   const clearTransactionForm = () => {
     setPhoneInput(''); setAmountInput('');
-    amountFieldRef.current?.focus();
+    customerFieldRef.current?.focus();
   };
 
   const saveTheme = async (mode: ThemeMode) => {
@@ -510,19 +514,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               </div>
             </div>
             {!activeAction && <div className="home-transaction-fields">
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Amount (GH₵)</label>
-                <input
-                  ref={amountFieldRef}
-                  inputMode="decimal"
-                  type="number"
-                  placeholder="0.00"
-                  value={amountInput}
-                  onChange={e => setAmountInput(e.target.value)}
-                  style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '20px', fontWeight: 'bold' }}
-                />
-              </div>
-              <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
+              <TransactionAmountInput ref={amountFieldRef} value={amountInput} phoneConfirmed={/^0[0-9]{9}$/.test(phoneInput)} onChange={setAmountInput} />
+              <CustomerNumberInput inputRef={customerFieldRef} autoFocus value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
                 onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} onClear={clearTransactionForm} />
             </div>}
           </div>
@@ -841,6 +834,17 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           }} />
           <SecuritySettings onSignOut={onSignOut} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} />
           <UssdSettings />
+          <section className="account-card">
+            <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '6px' }}>Input alarms</h3>
+            <p className="account-hint">Sounds for customer number confirmation and amount reminders. Enabled by default.</p>
+            <button type="button" role="switch" aria-checked={alarmsEnabled} aria-label="Input alarms"
+              className="account-secondary" onClick={() => {
+                try {
+                  setAlarmsEnabled(!alarmsEnabled);
+                  setAlarmPreference(!alarmsEnabled);
+                } catch { showToast('Could not save the alarm setting. Please try again.'); }
+              }}>{alarmsEnabled ? '🔔 Disable alarms' : '🔕 Enable alarms'}</button>
+          </section>
           {/* Backup & Restore Box */}
           <div style={{ background: 'var(--surface)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border)' }}>
             <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '6px' }}>💾 Backup & Restore Database</h3>
@@ -937,19 +941,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             </h2>
 
             <div className="home-transaction-fields" style={{ marginBottom: '14px' }}>
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '4px' }}>Amount (GH₵)</label>
-                <input
-                  ref={amountFieldRef}
-                  inputMode="decimal"
-                  type="number"
-                  placeholder="0.00"
-                  value={amountInput}
-                  onChange={e => setAmountInput(e.target.value)}
-                  style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '20px', fontWeight: 'bold' }}
-                />
-              </div>
-              <CustomerNumberInput value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
+              <TransactionAmountInput ref={amountFieldRef} value={amountInput} phoneConfirmed={/^0[0-9]{9}$/.test(phoneInput)} onChange={setAmountInput} />
+              <CustomerNumberInput inputRef={customerFieldRef} autoFocus value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
                 onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} onClear={clearTransactionForm} />
             </div>
 
