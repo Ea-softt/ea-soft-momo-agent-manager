@@ -11,11 +11,11 @@ data class AgentServicePlan(val code: String, val steps: List<UssdStep>) {
                 require(Regex("[0-9]{1,9}(?:\\.[0-9]{1,2})?").matches(amount) && BigDecimal(amount) > BigDecimal.ZERO) { "Enter a valid amount with at most two decimal places" }
             }
             return when (action) {
+                // Leave the carrier reference prompt and all remaining steps to the agent.
                 "PAY_TO_AGENT" -> AgentServicePlan("*171#", listOf(option("1"), option("1"),
                     UssdStep("Mobile number", phone, replyKind = "{{phone}}"),
                     UssdStep("Re-enter number", phone, true, "{{phoneConfirm}}"),
-                    UssdStep("Amount", amount, replyKind = "{{amount}}"),
-                    UssdStep("Reference", phone.takeLast(4), replyKind = "{{reference}}")))
+                    UssdStep("Amount", amount, replyKind = "{{amount}}")))
                 "AIRTIME" -> AgentServicePlan("*171*22*${BigDecimal(amount).stripTrailingZeros().toPlainString()}*$phone#", emptyList())
                 "BALANCE" -> AgentServicePlan("*171#", listOf(option("7"), option("1")))
                 "CASH_IN_COMMISSION" -> AgentServicePlan("*171#", listOf(option("7"), option("2"), option("3")))

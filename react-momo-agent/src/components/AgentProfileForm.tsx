@@ -15,6 +15,7 @@ export function AgentProfileForm({ initial, onSave, firstUse = false }: {
   const fields: { key: keyof AgentProfile; label: string; type?: string; required?: boolean; autoComplete?: string }[] = [
     { key: 'companyName', label: 'Company name', required: true, autoComplete: 'organization' },
     { key: 'agentPhone', label: 'Agent contact number', type: 'tel', required: true, autoComplete: 'tel' },
+    { key: 'email', label: 'Email address (optional)', type: 'email', autoComplete: 'email' },
     { key: 'companyAddress', label: 'Company address (optional)', autoComplete: 'street-address' }
   ];
   return <section className="account-card">

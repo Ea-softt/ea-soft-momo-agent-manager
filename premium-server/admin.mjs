@@ -63,15 +63,16 @@ export class AdminRegistry {
     if (!Number.isSafeInteger(pricePesewas) || pricePesewas < 1 || pricePesewas > 100_000_000) throw new BillingError('Enter a valid price between GH₵0.01 and GH₵1,000,000.00.');
     return this.change(state => { state.pricePesewas = pricePesewas; return { pricePesewas }; });
   }
-  heartbeat({ phone, deviceId, companyName = '', premiumRemainingMs }) {
+  heartbeat({ phone, deviceId, companyName = '', email, premiumRemainingMs }) {
     if (!/^0[0-9]{9}$/.test(phone || '') || !/^[a-f0-9]{64}$/.test(deviceId || '') || /^0+$/.test(deviceId)) throw new BillingError('Invalid app identity.');
     if (typeof companyName !== 'string' || companyName.length > 250) throw new BillingError('Invalid company name.');
+    if (email !== undefined && (typeof email !== 'string' || email.trim().length > 250 || (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())))) throw new BillingError('Invalid email address.');
     if (premiumRemainingMs !== undefined && (!Number.isSafeInteger(premiumRemainingMs) || premiumRemainingMs < 0 || premiumRemainingMs > 36500 * DAY)) throw new BillingError('Invalid Premium status report.');
     const deviceHash = hash(deviceId), now = this.clock();
     return this.change(state => {
       const previous = state.devices[deviceHash];
       if (previous && previous.phone !== phone) throw new BillingError('This installation belongs to another number.', 403);
-      state.devices[deviceHash] = { ...previous, phone, companyName, joinedAt: previous?.joinedAt || now, lastSeenAt: now, expiresAt: previous?.expiresAt || 0 };
+      state.devices[deviceHash] = { ...previous, phone, companyName, email: email === undefined ? previous?.email || '' : email.trim(), joinedAt: previous?.joinedAt || now, lastSeenAt: now, expiresAt: previous?.expiresAt || 0 };
       if (premiumRemainingMs !== undefined) Object.assign(state.devices[deviceHash], { reportedExpiresAt: premiumRemainingMs ? now + premiumRemainingMs : 0, reportedAt: now });
       return { recorded: true };
     });
@@ -96,9 +97,9 @@ export class AdminRegistry {
       const reported = device.reportedAt !== undefined && (!device.lastVerifiedAt || device.reportedAt > device.lastVerifiedAt);
       const expiry = reported ? device.reportedExpiresAt : device.expiresAt;
       const source = reported ? 'APP_REPORTED' : device.lastVerifiedAt ? 'PAYMENT_VERIFIED' : 'UNKNOWN';
-      const user = grouped.get(device.phone) || { phone: device.phone, companyName: '', joinedAt: device.joinedAt, lastSeenAt: 0, expiresAt: 0, premiumSource: 'UNKNOWN', installations: 0 };
+      const user = grouped.get(device.phone) || { phone: device.phone, companyName: '', email: '', joinedAt: device.joinedAt, lastSeenAt: 0, expiresAt: 0, premiumSource: 'UNKNOWN', installations: 0 };
       user.joinedAt = Math.min(user.joinedAt, device.joinedAt);
-      if (device.lastSeenAt >= user.lastSeenAt) user.companyName = device.companyName;
+      if (device.lastSeenAt >= user.lastSeenAt) { user.companyName = device.companyName; user.email = device.email || ''; }
       user.lastSeenAt = Math.max(user.lastSeenAt, device.lastSeenAt);
       if (expiry > user.expiresAt || user.premiumSource === 'UNKNOWN') { user.expiresAt = expiry; user.premiumSource = source; }
       user.installations++;

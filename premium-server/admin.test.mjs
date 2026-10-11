@@ -55,6 +55,25 @@ test('price and unique user activity survive restart, with activity independent 
   assert.throws(() => f.registry.heartbeat({ ...identity, premiumRemainingMs: -1 }));
 });
 
+test('agent email is validated, saved across restarts and updated by activity reports', async context => {
+  const f = registryFixture(context);
+  await f.registry.heartbeat({ ...identity, email: '  agent@example.com  ' });
+  assert.equal(new AdminRegistry(f.config).dashboard().users[0].email, 'agent@example.com');
+  await f.registry.heartbeat(identity);
+  assert.equal(f.registry.dashboard().users[0].email, 'agent@example.com');
+  for (const email of ['invalid', 'a@b', 'a b@example.com', 42, null, `${'a'.repeat(250)}@example.com`]) {
+    assert.throws(() => f.registry.heartbeat({ ...identity, email }), error => error.status === 400);
+  }
+  f.advance(1);
+  await f.registry.heartbeat({ ...identity, deviceId: 'b'.repeat(64), email: 'updated@example.com' });
+  assert.equal(f.registry.dashboard().users[0].email, 'updated@example.com');
+  f.advance(1);
+  await f.registry.heartbeat({ ...identity, deviceId: 'b'.repeat(64), email: '' });
+  assert.equal(f.registry.dashboard().users[0].email, '');
+  await f.registry.heartbeat({ phone: '0201234567', deviceId: 'c'.repeat(64) });
+  assert.equal(f.registry.dashboard().users.find(user => user.phone === '0201234567').email, '');
+});
+
 test('verified payments accumulate once per installation and heartbeat cannot grant server access', async context => {
   const f = registryFixture(context);
   const access = { phone: identity.phone, expiresAt: f.config.clock() + MONTH, paymentReference: 'MAM-' + '1'.repeat(36) };
@@ -91,6 +110,8 @@ test('HTTP admin requires a server session and pricing changes preserve pending 
   assert.equal((await call('/admin/dashboard')).status, 401);
   assert.equal((await call('/admin/price', { pricePesewas: 1, role: 'admin' })).status, 401);
   const session = await (await call('/admin/login', { phone, password })).json();
+  assert.equal((await call('/app/heartbeat', { ...identity, email: 'bad' })).status, 400);
+  assert.equal((await call('/app/heartbeat', { ...identity, email: 'agent@example.com' })).status, 200);
   const old = await (await call('/purchase/start', identity)).json();
   assert.equal((await call('/admin/price', { pricePesewas: 900 }, session.token)).status, 200);
   const config = await (await call('/app/config')).json();
@@ -108,6 +129,7 @@ test('HTTP admin requires a server session and pricing changes preserve pending 
   assert.equal((await (await call('/purchase/verify', options)).json()).paid, true);
   const dashboard = await (await call('/admin/dashboard', undefined, session.token)).json();
   assert.equal(dashboard.totals.premium, 1);
+  assert.equal(dashboard.users[0].email, 'agent@example.com');
   assert.equal(dashboard.users[0].expiresAt, f.config.clock() + MONTH);
   assert.equal(new AdminRegistry(f.config).dashboard().pricePesewas, 900);
 });

@@ -80,7 +80,8 @@ export function PremiumGate({ phone, children }: {
           const deviceId = await PremiumService.deviceIdentity();
           const localAccess = await PremiumService.offlineAccess(phone);
           const premiumRemainingMs = localAccess?.plan === 'PREMIUM' ? Math.max(0, Math.floor(localAccess.expiresAt - localAccess.serverNow)) : 0;
-          if (alive) await appRequest('/app/heartbeat', { phone, deviceId, companyName: db.getSettings().companyName, premiumRemainingMs });
+          const settings = db.getSettings();
+          if (alive) await appRequest('/app/heartbeat', { phone, deviceId, companyName: settings.companyName, email: settings.email, premiumRemainingMs });
         }
       } catch { /* Reporting must never prevent offline sign-in or transactions. */ }
       finally { reporting = false; }

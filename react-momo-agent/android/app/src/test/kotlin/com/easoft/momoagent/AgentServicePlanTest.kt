@@ -4,13 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgentServicePlanTest {
-    @Test fun paymentToAgentUsesCorrectedMenusAndRepeatsNumberBeforeAmountAndLastFourReference() {
+    @Test fun paymentToAgentStopsAfterAmountForManualReferenceEntry() {
         val plan = AgentServicePlan.build("PAY_TO_AGENT", "0241230007", "25.50")
         assertEquals("*171#", plan.code)
-        assertEquals(listOf("1", "1", "0241230007", "0241230007", "25.50", "0007"), plan.steps.map { it.reply })
+        assertEquals(listOf("1", "1", "0241230007", "0241230007", "25.50"), plan.steps.map { it.reply })
         assertTrue(plan.steps[3].confirmPhone)
         assertEquals("{{phoneConfirm}}", plan.steps[3].replyKind)
-        assertEquals("{{reference}}", plan.steps.last().replyKind)
+        assertEquals("{{amount}}", plan.steps.last().replyKind)
+        assertFalse(plan.steps.any { it.replyKind == "{{reference}}" })
         assertTrue(plan.steps.take(2).all { it.replyKind == "menu_option" })
         assertFalse(plan.steps.any { it.prompt.contains("pin", ignoreCase = true) })
     }

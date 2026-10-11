@@ -2,7 +2,7 @@ import { premiumServerUrl } from './PremiumService';
 
 export interface AdminSession { token: string; expiresAt: number; phone: string }
 export interface AdminUser {
-  phone: string; companyName: string; joinedAt: number; lastSeenAt: number;
+  phone: string; companyName: string; email: string; joinedAt: number; lastSeenAt: number;
   expiresAt: number; installations: number; active: boolean; premium: 'ACTIVE' | 'EXPIRED' | 'UNPAID' | 'UNKNOWN';
   premiumSource: 'APP_REPORTED' | 'PAYMENT_VERIFIED' | 'UNKNOWN';
 }

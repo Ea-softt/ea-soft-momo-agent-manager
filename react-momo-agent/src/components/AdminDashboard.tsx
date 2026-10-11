@@ -25,7 +25,7 @@ export function AdminDashboard({ session, onSignOut }: { session: AdminSession; 
     const timer = window.setInterval(() => void refresh(), 60_000);
     return () => { mounted = false; window.clearInterval(timer); };
   }, [session.token]);
-  const users = data?.users.filter(user => `${user.phone} ${user.companyName}`.toLowerCase().includes(search.toLowerCase())) || [];
+  const users = data?.users.filter(user => `${user.phone} ${user.companyName} ${user.email || ''}`.toLowerCase().includes(search.toLowerCase())) || [];
   return <main className="app-shell admin-dashboard">
     <header className="agent-service-heading"><div><h1>Admin</h1><p className="account-hint">Signed in as {session.phone}</p></div>
       <button type="button" className="account-secondary" onClick={onSignOut}>Sign out</button></header>
@@ -55,9 +55,9 @@ export function AdminDashboard({ session, onSignOut }: { session: AdminSession; 
       </section>
       <section className="account-card">
         <h2>Users</h2><p className="account-hint">Active means seen in the last 24 hours. Premium shows the latest app report or verified payment, as labelled. Offline updates appear after reconnection. Counts cover apps connected to this server.</p>
-        <label className="admin-search" htmlFor="admin-search">Search users<input id="admin-search" type="search" placeholder="Phone or company" value={search} onChange={event => setSearch(event.target.value)} /></label>
-        <div className="admin-table-scroll"><table className="admin-users-table"><thead><tr><th>User</th><th>Premium</th><th>Expires (UTC)</th><th>Activity</th><th>Last seen (UTC)</th><th>Installations</th></tr></thead><tbody>
-          {users.map(user => <tr key={user.phone}><td><strong>{user.phone}</strong><br />{user.companyName || '—'}</td><td>{user.premium === 'ACTIVE' ? 'Valid' : user.premium === 'EXPIRED' ? 'Expired' : user.premium === 'UNKNOWN' ? 'Unknown' : 'Unpaid'}<br /><small>{user.premiumSource === 'APP_REPORTED' ? 'App reported' : user.premiumSource === 'PAYMENT_VERIFIED' ? 'Payment verified' : 'Awaiting status'}</small></td><td>{user.expiresAt ? new Date(user.expiresAt).toLocaleDateString(undefined, { timeZone: 'UTC' }) : '—'}</td><td>{user.active ? 'Active' : 'Inactive'}</td><td>{new Date(user.lastSeenAt).toLocaleString(undefined, { timeZone: 'UTC' })}</td><td>{user.installations}</td></tr>)}
+        <label className="admin-search" htmlFor="admin-search">Search users<input id="admin-search" type="search" placeholder="Phone, company or email" value={search} onChange={event => setSearch(event.target.value)} /></label>
+        <div className="admin-table-scroll"><table className="admin-users-table"><thead><tr><th>User</th><th>Email</th><th>Premium</th><th>Expires (UTC)</th><th>Activity</th><th>Last seen (UTC)</th><th>Installations</th></tr></thead><tbody>
+          {users.map(user => <tr key={user.phone}><td><strong>{user.phone}</strong><br />{user.companyName || '—'}</td><td>{user.email || '—'}</td><td>{user.premium === 'ACTIVE' ? 'Valid' : user.premium === 'EXPIRED' ? 'Expired' : user.premium === 'UNKNOWN' ? 'Unknown' : 'Unpaid'}<br /><small>{user.premiumSource === 'APP_REPORTED' ? 'App reported' : user.premiumSource === 'PAYMENT_VERIFIED' ? 'Payment verified' : 'Awaiting status'}</small></td><td>{user.expiresAt ? new Date(user.expiresAt).toLocaleDateString(undefined, { timeZone: 'UTC' }) : '—'}</td><td>{user.active ? 'Active' : 'Inactive'}</td><td>{new Date(user.lastSeenAt).toLocaleString(undefined, { timeZone: 'UTC' })}</td><td>{user.installations}</td></tr>)}
         </tbody></table></div>
         {!users.length && <p className="account-hint">{search ? 'No matching users.' : 'Users will appear after they sign in with the updated app and connect.'}</p>}
       </section>

@@ -23,7 +23,7 @@ import {
   detectProvider,
   generateReference
 } from './utils/helpers';
-import { UssdService, USSD_STATUS_MESSAGES } from './services/UssdService';
+import { UssdService } from './services/UssdService';
 import type { UssdStatus } from './services/UssdService';
 import { UssdSettings } from './components/UssdSettings';
 import { clearPending, readPending, savePending } from './services/pendingTransaction';
@@ -1008,12 +1008,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: '16px' }}>
           <div style={{ background: 'var(--surface)', width: '100%', maxWidth: '420px', padding: '24px', borderRadius: '20px', textAlign: 'center', color: 'var(--text)' }}>
             <h2 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>Carrier result</h2>
-            <p style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '16px' }}>{pendingConfirmation.ussdStarted ? 'Enter your PIN on the phone. The carrier result saves automatically. If the carrier has finished and this screen remains, select its result below.' : 'Verify the carrier result before recording it.'}</p>
-            {pendingConfirmation.ussdStarted && <div role="status" style={{ marginBottom: '16px', fontSize: '13px' }}>
-              <p>{USSD_STATUS_MESSAGES[ussdStatus]}</p>
-
-            </div>}
-
             <div style={{ background: 'var(--surface-soft)', padding: '14px', borderRadius: '12px', textAlign: 'left', marginBottom: '16px', fontSize: '13px' }}>
               <p><b>Type:</b> {pendingConfirmation.type}</p>
               <p><b>Customer:</b> {pendingConfirmation.phone} ({pendingConfirmation.provider})</p>

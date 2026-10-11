@@ -21,6 +21,7 @@ export function AuthGate() {
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [companyName, setCompanyName] = useState('');
+  const [email, setEmail] = useState('');
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -76,7 +77,8 @@ export function AuthGate() {
         if (!status!.configured && password !== confirmation) throw new Error('The passwords do not match.');
         if (!status!.configured) {
           newProfile = validateAgentProfile({ agentName: '', companyName, storeName: '',
-            agentPhone: normalized, email: '', agentId: '', companyAddress: '' });
+            agentPhone: normalized, email, agentId: '', companyAddress: '' });
+          if (!newProfile.email) throw new Error('Enter your email address.');
         }
         session = await (status!.configured ? AuthService.signIn : AuthService.createAccount)({ phone: normalized, password });
       }
@@ -107,11 +109,12 @@ export function AuthGate() {
       <div className="login-symbol"><ShieldCheck size={32} aria-hidden="true" /></div>
       <p className="login-brand">MoMo Agent Manager</p>
       <h1>{adminLogin ? 'Admin sign in' : creating ? 'Set up your agent account' : 'Welcome back'}</h1>
-      <p className="account-hint">{adminLogin ? 'Sign in to manage Premium pricing and view users.' : creating ? 'Enter your company name, contact number and password to get started.' : 'Sign in to access your agent records.'}</p>
+      <p className="account-hint">{adminLogin ? 'Sign in to manage Premium pricing and view users.' : creating ? 'Enter your company name, email, contact number and password to get started.' : 'Sign in to access your agent records.'}</p>
       {stage === 'loading' ? <p role="status">Opening sign-in…</p> : <>
         <form className="account-form" onSubmit={event => { event.preventDefault(); void signIn(); }}>
           {creating && <>
             <label htmlFor="setup-company">Company name<input id="setup-company" autoComplete="organization" required maxLength={250} value={companyName} disabled={busy} onChange={event => setCompanyName(event.target.value)} /></label>
+            <label htmlFor="setup-email">Email address<input id="setup-email" type="email" autoComplete="email" required maxLength={250} value={email} disabled={busy} onChange={event => setEmail(event.target.value)} /></label>
           </>}
           <label htmlFor="login-phone">Agent contact number
             <input id="login-phone" type="tel" autoComplete="username" inputMode="tel" required
