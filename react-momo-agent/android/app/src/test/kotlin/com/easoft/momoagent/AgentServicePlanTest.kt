@@ -15,6 +15,17 @@ class AgentServicePlanTest {
         assertTrue(plan.steps.take(2).all { it.replyKind == "menu_option" })
         assertFalse(plan.steps.any { it.prompt.contains("pin", ignoreCase = true) })
     }
+    @Test fun commissionWithdrawalEntersAmountAndLeavesPinToAgent() {
+        val plan = AgentServicePlan.build("WITHDRAW_COMMISSION", amount = "25.50")
+        assertEquals("*171#", plan.code)
+        assertEquals(listOf("7", "2", "2", "25.50"), plan.steps.map { it.reply })
+        assertTrue(plan.steps.take(3).all { it.replyKind == "menu_option" })
+        assertEquals("{{amount}}", plan.steps.last().replyKind)
+        assertFalse(plan.steps.any { it.prompt.contains("pin", ignoreCase = true) })
+        for (amount in listOf("", "0", "-5", "5*1234", "1.001", "NaN", "1e3", "1000000000")) {
+            assertThrows(IllegalArgumentException::class.java) { AgentServicePlan.build("WITHDRAW_COMMISSION", amount = amount) }
+        }
+    }
     @Test fun airtimeShortcutContainsOnlyValidatedAmountAndRecipient() {
         val plan = AgentServicePlan.build("AIRTIME", "0241230007", "5.00")
         assertEquals("*171*22*5*0241230007#", plan.code)

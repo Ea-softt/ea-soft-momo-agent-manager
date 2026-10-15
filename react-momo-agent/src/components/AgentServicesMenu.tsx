@@ -13,6 +13,7 @@ const services = [
   { label: 'Balance', action: 'BALANCE', icon: Wallet },
   { label: 'Cash In Commission', action: 'CASH_IN_COMMISSION', icon: Coins },
   { label: 'Cash Out Commission', action: 'CASH_OUT_COMMISSION', icon: Coins },
+  { label: 'Withdraw Commission', action: 'WITHDRAW_COMMISSION', icon: Coins },
   { label: 'Small Statement', action: 'SMALL_STATEMENT', icon: ReceiptText }
 ] as const;
 
@@ -29,7 +30,7 @@ function codeFor(network: UssdNetwork) {
 export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', onStartFinancial, navigation }: {
   transactionPending: boolean; defaultNetwork?: string;
   navigation?: ReactNode;
-  onStartFinancial: (action: 'PAY_TO_AGENT' | 'AIRTIME', network: UssdNetwork, phone: string, amount: string) => Promise<void>;
+  onStartFinancial: (action: 'PAY_TO_AGENT' | 'AIRTIME' | 'WITHDRAW_COMMISSION', network: UssdNetwork, phone: string, amount: string) => Promise<void>;
 }) {
   const premiumActive = usePremiumActive();
   const initialNetwork = USSD_NETWORKS.includes(defaultNetwork as UssdNetwork) ? defaultNetwork as UssdNetwork : 'MTN';
@@ -45,7 +46,8 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
   const [serviceStatus, setServiceStatus] = useState<UssdStatus>('idle');
   const action = services.find(service => service.label === selected)?.action;
   const automatic = network === 'MTN';
-  const needsDetails = automatic && action === 'PAY_TO_AGENT';
+  const needsPhone = automatic && action === 'PAY_TO_AGENT';
+  const needsDetails = needsPhone || (automatic && action === 'WITHDRAW_COMMISSION');
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const firstItem = useRef<HTMLButtonElement>(null);
@@ -137,20 +139,23 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
           setBusy(true); setError(''); setLaunched(false);
           try {
             if (automatic && action) {
-              if (needsDetails && (!/^0[0-9]{9}$/.test(phone) || !/^[0-9]{1,9}(?:\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0)) {
-                throw new Error('Enter a 10-digit phone number starting with 0 and an amount greater than 0, with at most two decimal places.');
+              if (needsPhone && !/^0[0-9]{9}$/.test(phone)) {
+                throw new Error('Enter a 10-digit phone number starting with 0.');
+              }
+              if (needsDetails && (!/^[0-9]{1,9}(?:\.[0-9]{1,2})?$/.test(amount) || Number(amount) <= 0)) {
+                throw new Error('Enter an amount greater than 0, with at most two decimal places.');
               }
               const status = await UssdService.getStatus();
               if (!status.accessibilityEnabled) {
                 await UssdService.openSettings();
                 throw new Error('Enable USSD assistance once in Android settings, then return and start the service.');
               }
-              if (action === 'PAY_TO_AGENT') {
+              if (action === 'PAY_TO_AGENT' || action === 'WITHDRAW_COMMISSION') {
                 await onStartFinancial(action, network, phone, amount);
                 setSelected(null); setOpen(false);
                 return;
               }
-              const started = await UssdService.startAgentService(action, network, needsDetails ? phone : undefined, needsDetails ? amount : undefined);
+              const started = await UssdService.startAgentService(action, network, needsPhone ? phone : undefined, needsDetails ? amount : undefined);
               setServiceStatus(started.status);
             } else {
               if (!/^\*[0-9]{2,8}#$/.test(code.trim())) throw new Error('Enter the verified root agent shortcode, including #.');
@@ -175,15 +180,15 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
               onChange={event => { setCode(event.target.value); setLaunched(false); }} />
           </label>}
           {needsDetails && !launched && <>
-            <CustomerNumberInput label={action === 'PAY_TO_AGENT' ? 'Agent phone number' : 'Airtime recipient number'}
+            {needsPhone && <CustomerNumberInput label="Agent phone number"
               value={phone} numbers={db.getSavedCustomerNumbers()} onChange={setPhone} onSelect={() => amountField.current?.focus()}
-              onRemember={() => {}} />
+              onRemember={() => {}} />}
             <label htmlFor="service-amount">Amount (GH₵)
               <input ref={amountField} id="service-amount" type="number" inputMode="decimal" min="0.01" step="0.01" required value={amount}
                 disabled={busy} onChange={event => setAmount(event.target.value)} />
             </label>
           </>}
-          {needsDetails && launched && <p className="account-hint">Number: {phone} · Amount: GH₵ {amount}</p>}
+          {needsDetails && launched && <p className="account-hint">{needsPhone && <>Number: {phone} · </>}Amount: GH₵ {amount}</p>}
           <p className="account-hint">The app uses your saved agent SIM choice, or asks you to choose it the first time.</p>
           {error && <p role="alert" className="account-error">{error}</p>}
           {launched && <p role="status" className="account-hint">{automatic ? USSD_STATUS_MESSAGES[serviceStatus] : `Agent menu opened. Complete ${selected} in the carrier prompt.`}</p>}

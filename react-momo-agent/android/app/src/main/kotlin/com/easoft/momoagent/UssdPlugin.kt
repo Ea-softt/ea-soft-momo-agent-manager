@@ -61,7 +61,7 @@ class UssdPlugin : Plugin() {
                 val phone = call.getString("phone") ?: ""
                 val amount = call.getString("amount") ?: ""
                 val recordReference = call.getString("recordReference") ?: ""
-                if (action in setOf("PAY_TO_AGENT", "AIRTIME")) {
+                if (action in setOf("PAY_TO_AGENT", "AIRTIME", "WITHDRAW_COMMISSION")) {
                     require(Regex("^EA-[0-9]{8}-[0-9]{6}$").matches(recordReference)) { "A local transaction reference is required" }
                 } else require(recordReference.isEmpty()) { "Read-only services cannot record payments" }
                 val plan = AgentServicePlan.build(action, phone, amount)

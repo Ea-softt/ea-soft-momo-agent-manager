@@ -284,7 +284,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     void handleInitiateTransaction(true, action);
   };
 
-  const startFinancialService = async (action: 'PAY_TO_AGENT' | 'AIRTIME', network: 'MTN' | 'Telecel' | 'AT', phone: string, amount: string) => {
+  const startFinancialService = async (action: 'PAY_TO_AGENT' | 'AIRTIME' | 'WITHDRAW_COMMISSION', network: 'MTN' | 'Telecel' | 'AT', phone: string, amount: string) => {
     if (!premiumActive) throw new Error('Pay for Premium to use this service.');
     if (pendingConfirmation || startingRef.current || checkingRef.current || savingRef.current) throw new Error('Finish the current transaction first.');
     startingRef.current = true; setStartingUssd(true);
@@ -299,7 +299,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
         const snapshot = await UssdService.startAgentService(action, network, phone, amount, reference);
         setUssdStatus(snapshot.status); setCarrierResult(snapshot);
       } catch (error) { try { clearPending(localStorage); } catch {} throw error; }
-      setPendingConfirmation(pending); rememberCustomer(phone);
+      setPendingConfirmation(pending); if (phone) rememberCustomer(phone);
     } finally { startingRef.current = false; setStartingUssd(false); }
   };
 
@@ -610,7 +610,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 }}
               >
                 <div>
-                  <span style={{ fontWeight: 'bold', fontSize: '14px' }}>{tx.customerPhone} ({tx.provider})</span>
+                  <span style={{ fontWeight: 'bold', fontSize: '14px' }}>{tx.customerPhone || 'Withdraw Commission'} ({tx.provider})</span>
                   <p style={{ fontSize: '11px', color: 'var(--muted)' }}>{tx.reference} • {formatTimeOnly(tx.createdAt)}</p>
                 </div>
                 <div style={{ textAlign: 'right' }}>
@@ -669,9 +669,9 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             >
               Cash Out
             </button>
-            {(['PAY_TO_AGENT', 'AIRTIME'] as const).map(type => <button disabled={!premiumActive} key={type} onClick={() => setTypeFilter(type)}
+            {(['PAY_TO_AGENT', 'AIRTIME', 'WITHDRAW_COMMISSION'] as const).map(type => <button disabled={!premiumActive} key={type} onClick={() => setTypeFilter(type)}
               style={{ padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border)', background: typeFilter === type ? '#0a2540' : 'var(--surface)', color: typeFilter === type ? '#fff' : 'var(--text)' }}>
-              {type === 'PAY_TO_AGENT' ? 'Pay To Agent' : 'Airtime'}
+              {type === 'PAY_TO_AGENT' ? 'Pay To Agent' : type === 'WITHDRAW_COMMISSION' ? 'Withdraw Commission' : 'Airtime'}
             </button>)}
           </div>
 
@@ -728,7 +728,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                   }}
                 >
                   <div>
-                    <span style={{ fontWeight: 'bold', fontSize: '15px' }}>{tx.customerPhone} ({tx.provider})</span>
+                    <span style={{ fontWeight: 'bold', fontSize: '15px' }}>{tx.customerPhone || 'Withdraw Commission'} ({tx.provider})</span>
                     <p style={{ fontSize: '12px' }}>{tx.transactionType.replace(/_/g, ' ')}</p>
                     <p style={{ fontSize: '12px', color: 'var(--muted)' }}>{tx.reference} • {formatDisplayDate(tx.createdAt)}</p>
                     {tx.notes && <p style={{ fontSize: '11px', color: 'var(--muted)' }}>Note: {tx.notes}</p>}
@@ -1010,7 +1010,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             <h2 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>Carrier result</h2>
             <div style={{ background: 'var(--surface-soft)', padding: '14px', borderRadius: '12px', textAlign: 'left', marginBottom: '16px', fontSize: '13px' }}>
               <p><b>Type:</b> {pendingConfirmation.type}</p>
-              <p><b>Customer:</b> {pendingConfirmation.phone} ({pendingConfirmation.provider})</p>
+              <p><b>{pendingConfirmation.type === 'WITHDRAW_COMMISSION' ? 'Account:' : 'Customer:'}</b> {pendingConfirmation.phone || 'Agent commission'} ({pendingConfirmation.provider})</p>
               <p><b>Amount:</b> <span style={{ fontSize: '16px', fontWeight: 'bold', color: 'var(--heading)' }}>{pesewasToGhc(pendingConfirmation.amountPesewas)}</span></p>
               <p><b>App reference:</b> {pendingConfirmation.reference}</p>
               {pendingConfirmation.ussdReference && <p><b>USSD Reference:</b> {pendingConfirmation.ussdReference}</p>}

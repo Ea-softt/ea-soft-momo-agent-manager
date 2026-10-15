@@ -13,6 +13,31 @@ function memoryStore(): StatePersistence & { state: DatabaseState | null; fail: 
   };
 }
 const transaction = { type: 'CASH_IN' as const, customerPhone: '0241234567', amountPesewas: 10001, provider: 'MTN', status: 'SUCCESSFUL' as const, explicitReference: 'EA-20261001-000001' };
+test('commission withdrawals credit only float once and corrections preserve cash', async () => {
+  const store = memoryStore(); const manager = new MomoDatabaseManager(); await manager.initialize(store);
+  const before = manager.getBalance();
+  const withdrawal = { ...transaction, type: 'WITHDRAW_COMMISSION' as const, customerPhone: '' };
+  const results = await Promise.all([manager.recordTransactionAtomic(withdrawal), manager.recordTransactionAtomic(withdrawal)]);
+  assert.equal(results.filter(result => result.success).length, 1);
+  const credited = { ...before, floatPesewas: before.floatPesewas + withdrawal.amountPesewas };
+  assert.deepEqual(manager.getBalance(), credited);
+  const reopened = new MomoDatabaseManager(); await reopened.initialize(store);
+  assert.deepEqual(reopened.getBalance(), credited);
+  for (const [index, status] of (['FAILED', 'CANCELLED', 'REVERSED'] as const).entries()) {
+    assert.equal((await reopened.recordTransactionAtomic({ ...withdrawal, status, explicitReference: `EA-20261001-00000${index + 2}` })).success, true);
+    assert.deepEqual(reopened.getBalance(), credited);
+  }
+  assert.equal((await reopened.updateTransactionStatusAtomic(withdrawal.explicitReference, 'REVERSED')).success, true);
+  assert.deepEqual(reopened.getBalance(), before);
+  assert.equal((await reopened.updateTransactionStatusAtomic(withdrawal.explicitReference, 'SUCCESSFUL')).success, true);
+  assert.deepEqual(reopened.getBalance(), credited);
+  assert.equal((await reopened.deleteTransactionAtomic(withdrawal.explicitReference)).success, true);
+  assert.deepEqual(reopened.getBalance(), before);
+  store.fail = true;
+  assert.equal((await reopened.recordTransactionAtomic(withdrawal)).success, false);
+  assert.deepEqual(reopened.getBalance(), before);
+});
+
 test('successful airtime and agent payments transfer float to physical cash and preserve total capital after reopening', async () => {
   for (const type of ['AIRTIME', 'PAY_TO_AGENT'] as const) {
     const store = memoryStore(); const manager = new MomoDatabaseManager(); await manager.initialize(store);

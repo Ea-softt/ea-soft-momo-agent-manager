@@ -144,8 +144,13 @@ export class MomoDatabaseManager {
   }
 
   private transactionCashEffect(tx: { transactionType: TransactionType; status: TransactionStatus; amountPesewas: number }): number {
-    if (tx.status !== 'SUCCESSFUL') return 0;
+    if (tx.status !== 'SUCCESSFUL' || tx.transactionType === 'WITHDRAW_COMMISSION') return 0;
     return tx.transactionType === 'CASH_OUT' ? -tx.amountPesewas : tx.amountPesewas;
+  }
+
+  private transactionFloatEffect(tx: { transactionType: TransactionType; status: TransactionStatus; amountPesewas: number }): number {
+    if (tx.status !== 'SUCCESSFUL') return 0;
+    return tx.transactionType === 'WITHDRAW_COMMISSION' ? tx.amountPesewas : -this.transactionCashEffect(tx);
   }
 
   public updateTransactionStatusAtomic(reference: string, status: TransactionStatus) {
@@ -160,8 +165,9 @@ export class MomoDatabaseManager {
       if (!tx) return { success: false, error: 'Transaction no longer exists.' };
       if (status !== undefined && !['SUCCESSFUL', 'FAILED', 'CANCELLED', 'REVERSED'].includes(status)) return { success: false, error: 'Invalid transaction status.' };
       const delta = (status === undefined ? 0 : this.transactionCashEffect({ ...tx, status })) - this.transactionCashEffect(tx);
+      const floatDelta = (status === undefined ? 0 : this.transactionFloatEffect({ ...tx, status })) - this.transactionFloatEffect(tx);
       const before = this.getBalance();
-      const cash = before.cashPesewas + delta, float = before.floatPesewas - delta;
+      const cash = before.cashPesewas + delta, float = before.floatPesewas + floatDelta;
       if (![delta, cash, float].every(Number.isSafeInteger)) return { success: false, error: 'Balance would exceed safe integer pesewas.' };
       this.rememberReference(reference);
       this.state.settings.physical_cash_pesewas = String(cash);
@@ -269,9 +275,9 @@ export class MomoDatabaseManager {
     ussdReference?: string;
   }): { success: boolean; transaction?: MomoTransaction; error?: string } {
     const { type, customerPhone: enteredPhone, amountPesewas, provider, status, notes, explicitReference, ussdReference } = params;
-    const customerPhone = normalizeCustomerNumber(enteredPhone);
-    if (!['CASH_IN', 'CASH_OUT', 'PAY_TO_AGENT', 'AIRTIME'].includes(type) || !['SUCCESSFUL', 'FAILED', 'CANCELLED', 'REVERSED'].includes(status)) return { success: false, error: 'Invalid transaction type or status.' };
-    if (!customerPhone) return { success: false, error: 'Customer phone must have exactly 10 digits, starting with 0.' };
+    const customerPhone = normalizeCustomerNumber(enteredPhone) ?? '';
+    if (!['CASH_IN', 'CASH_OUT', 'PAY_TO_AGENT', 'AIRTIME', 'WITHDRAW_COMMISSION'].includes(type) || !['SUCCESSFUL', 'FAILED', 'CANCELLED', 'REVERSED'].includes(status)) return { success: false, error: 'Invalid transaction type or status.' };
+    if (!customerPhone && !(type === 'WITHDRAW_COMMISSION' && enteredPhone === '')) return { success: false, error: 'Customer phone must have exactly 10 digits, starting with 0.' };
     if (ussdReference !== undefined && (!/^[0-9]{4}$/.test(ussdReference) || ussdReference !== customerPhone.replace(/[\s()+-]/g, '').slice(-4))) return { success: false, error: 'Invalid USSD reference.' };
 
     if (!Number.isSafeInteger(amountPesewas) || amountPesewas <= 0) {
@@ -298,6 +304,8 @@ export class MomoDatabaseManager {
         newFloat = currentFloat - amountPesewas;
       } else if (type === 'CASH_OUT') {
         newCash = currentCash - amountPesewas;
+        newFloat = currentFloat + amountPesewas;
+      } else if (type === 'WITHDRAW_COMMISSION') {
         newFloat = currentFloat + amountPesewas;
       }
 

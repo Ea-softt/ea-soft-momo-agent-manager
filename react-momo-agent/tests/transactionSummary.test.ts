@@ -11,6 +11,19 @@ function transaction(transactionType: TransactionType, amountPesewas: number, st
   };
 }
 
+test('commission withdrawals increase summary float without being counted as cash received', () => {
+  const summary = summarizeTransactions([
+    transaction('CASH_IN', 10000), transaction('WITHDRAW_COMMISSION', 2500),
+    transaction('WITHDRAW_COMMISSION', 99999, 'FAILED'),
+    transaction('WITHDRAW_COMMISSION', 99999, 'SUCCESSFUL', '2026-10-06')
+  ], '2026-10-07');
+  assert.equal(summary.cashReceived, 10000);
+  assert.equal(summary.cashPaid, 0);
+  assert.equal(summary.cashChange, 10000);
+  assert.equal(summary.floatChange, -7500);
+  assert.equal(summary.count, 2);
+});
+
 test('daily summary includes airtime and agent payments in cash received and opposite float movement', () => {
   const summary = summarizeTransactions([
     transaction('CASH_IN', 10000), transaction('CASH_OUT', 4000),

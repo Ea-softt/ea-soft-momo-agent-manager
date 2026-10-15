@@ -16,6 +16,15 @@ class UssdResultPolicyTest {
         assertNull(service("Current Balance: GHS 100.01"))
         assertNull(service("Request submitted successfully"))
     }
+    @Test fun commissionWithdrawalReceiptsRequireAuthorizationAndMatchingAmount() {
+        fun commission(text: String, authorized: Boolean = true) = UssdResultPolicy.outcome(text, "", "25.50", true, authorized, true)
+        assertEquals("SUCCESSFUL", commission("Commission withdrawal successful. GHS 25.50"))
+        assertNull(commission("Commission withdrawal successful. GHS 25.50", false))
+        assertNull(commission("Commission withdrawal successful. GHS 26.00"))
+        assertNull(commission("Enter PIN"))
+        assertNull(commission("Current Balance: GHS 25.50"))
+        assertEquals("FAILED", commission("Withdrawal failed"))
+    }
     private fun result(text: String, submitted: Boolean = true) = UssdResultPolicy.outcome(text, "0241234567", "100.01", submitted)
     @Test fun successRequiresCompletedTransactionAndMatchingCustomerAndAmount() {
         assertEquals("SUCCESSFUL", result("Transaction completed successfully. Customer: 0241234567. Amount: GHS 100.01"))
