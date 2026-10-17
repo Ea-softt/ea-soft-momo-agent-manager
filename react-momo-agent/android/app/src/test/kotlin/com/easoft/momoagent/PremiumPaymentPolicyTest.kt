@@ -15,4 +15,12 @@ class PremiumPaymentPolicyTest {
     @Test fun expiredBalanceStartsFromNewPayment() {
         assertEquals(paidAt + PremiumPaymentPolicy.MONTH, PremiumPaymentPolicy.renewedExpiry(paidAt - 1, paidAt + PremiumPaymentPolicy.MONTH))
     }
+    @Test fun referralAddsThreeDaysToUnusedPremium() {
+        val expiry = paidAt + PremiumPaymentPolicy.MONTH
+        assertEquals(expiry + 3L * 86_400_000, PremiumPaymentPolicy.referralExpiry(expiry, paidAt))
+    }
+    @Test fun referralStartsThreeDaysWhenPremiumIsExpiredOrUnpaid() {
+        assertEquals(paidAt + 3L * 86_400_000, PremiumPaymentPolicy.referralExpiry(0, paidAt))
+        assertEquals(paidAt + 3L * 86_400_000, PremiumPaymentPolicy.referralExpiry(paidAt - 1, paidAt))
+    }
 }

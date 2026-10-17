@@ -4,7 +4,7 @@ Premium initially costs **GH₵5.50 for 30 days**. The optional [admin area](ADM
 
 With admin disabled, this server only creates Paystack checkout and verifies payment through Paystack's API. It does not use a database or save receipts, accounts, passwords, payment sessions, or Premium day balances. Payment history stays in Paystack. Phone numbers and payment data are processed transiently to create and verify checkout; they are not logged by this application. Only temporary IP request counts and active-request counts are held in memory for rate limiting.
 
-Premium days and applied payment references stay in protected Android storage, outside financial backups. New installations start at **0 days**. Reinstalling or clearing app data removes the local balance and installation identity. Only a new purchase can grant days on that installation. Restarting or updating the app keeps its unused days, and each paid checkout adds 30 days only once.
+Premium days and applied payment references stay in protected Android storage, outside financial backups. New installations start at **0 days**. Reinstalling or clearing app data removes the local balance and installation identity. A new verified purchase or a new server-authorized referral reward can grant days on that installation. Restarting or updating the app keeps its unused days, and each paid checkout adds 30 days only once. The [referral program](ADMIN.md#referral-rewards) adds **3 days to both users** after a referred new user's first verified Premium payment.
 
 ## Setup
 

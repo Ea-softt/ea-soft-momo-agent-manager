@@ -13,6 +13,7 @@ interface PremiumNative {
   getPremiumClock(): Promise<{ milliseconds: number }>;
   loadPremiumAccess(): Promise<{ access: PremiumAccess | null }>;
   confirmPremiumPurchase(options: { server: string; phone: string; purchaseToken: string }): Promise<{ paid: boolean; access?: PremiumAccess }>;
+  syncReferralRewards(options: { server: string; phone: string }): Promise<{ access: PremiumAccess | null }>;
 }
 const native = registerPlugin<PremiumNative>('AgentAuth');
 const android = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
@@ -34,6 +35,11 @@ async function phoneDeviceId() {
   return deviceId;
 }
 export const PremiumService = {
+  async syncReferralRewards(phone: string) {
+    if (!android()) return null;
+    const result = await native.syncReferralRewards({ server: premiumServerUrl, phone });
+    return result.access ? validateAccess(result.access, phone) : null;
+  },
   async deviceIdentity() {
     if (android()) return phoneDeviceId();
     const key = 'momo_reporting_installation';

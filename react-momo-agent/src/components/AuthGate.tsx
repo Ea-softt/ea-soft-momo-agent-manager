@@ -5,6 +5,7 @@ import { PremiumGate } from './PremiumGate';
 import { PaidRecoveryButton } from './PaidRecoveryButton';
 import { AdminDashboard } from './AdminDashboard';
 import { AdminService, type AdminSession } from '../services/AdminService';
+import { ReferralService } from '../services/ReferralService';
 import { AuthService } from '../services/AuthService';
 import type { AuthStatus } from '../services/AuthService';
 import { db } from '../database/database';
@@ -22,6 +23,7 @@ export function AuthGate() {
   const [confirmation, setConfirmation] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [email, setEmail] = useState('');
+  const [referralCode, setReferralCode] = useState('');
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -79,6 +81,7 @@ export function AuthGate() {
           newProfile = validateAgentProfile({ agentName: '', companyName, storeName: '',
             agentPhone: normalized, email, agentId: '', companyAddress: '' });
           if (!newProfile.email) throw new Error('Enter your email address.');
+          ReferralService.saveSignup(normalized, referralCode);
         }
         session = await (status!.configured ? AuthService.signIn : AuthService.createAccount)({ phone: normalized, password });
       }
@@ -115,6 +118,8 @@ export function AuthGate() {
           {creating && <>
             <label htmlFor="setup-company">Company name<input id="setup-company" autoComplete="organization" required maxLength={250} value={companyName} disabled={busy} onChange={event => setCompanyName(event.target.value)} /></label>
             <label htmlFor="setup-email">Email address<input id="setup-email" type="email" autoComplete="email" required maxLength={250} value={email} disabled={busy} onChange={event => setEmail(event.target.value)} /></label>
+            <label htmlFor="setup-referral">Referral code (optional)<input id="setup-referral" autoCapitalize="none" autoComplete="off" maxLength={8} value={referralCode} disabled={busy} placeholder="momo-231" onChange={event => setReferralCode(event.target.value.toLowerCase())} /></label>
+            <p className="account-hint">Use a friend's code and you both get 3 extra days after your first Premium payment.</p>
           </>}
           <label htmlFor="login-phone">Agent contact number
             <input id="login-phone" type="tel" autoComplete="username" inputMode="tel" required

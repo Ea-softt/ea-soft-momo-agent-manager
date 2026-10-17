@@ -202,6 +202,24 @@ class AgentAuthPlugin : Plugin() {
             }
         }
     }
+    @PluginMethod fun syncReferralRewards(call: PluginCall) {
+        worker.execute {
+            try {
+                AgentAuthSession.requireUnlocked()
+                val phone = credentials.getString("phone", "") ?: ""
+                require(call.getString("phone") == phone) { "Use this phone's sign-in number" }
+                val deviceId = installationDeviceId()
+                // Rewards are fetched natively from the fixed HTTPS gateway, never accepted from JavaScript.
+                val result = paymentRequest(call.getString("server") ?: "", "/referrals/rewards",
+                    JSONObject().put("phone", phone).put("deviceId", deviceId))
+                val deviceHash = MessageDigest.getInstance("SHA-256").digest(deviceId.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it.toInt() and 255) }
+                require(result.getString("phone") == phone && result.getString("deviceHash") == deviceHash) { "Rewards belong to another installation" }
+                val saved = PremiumDatabase(context).use { it.applyReferralRewards(phone, deviceHash, result) }
+                call.resolve(JSObject().put("access", saved ?: JSONObject.NULL))
+            } catch (e: Exception) { call.reject(paymentFailure(e, "Could not check referral rewards"), e) }
+        }
+    }
     @PluginMethod fun openPremiumCheckout(call: PluginCall) {
         try {
             AgentAuthSession.requireUnlocked()

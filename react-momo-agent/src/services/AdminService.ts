@@ -10,7 +10,7 @@ export interface AdminDashboardData {
   pricePesewas: number; serverNow: number; activityWindowHours: number;
   totals: { users: number; active: number; premium: number }; users: AdminUser[];
 }
-export interface AppServerConfig { pricePesewas: number; reportingEnabled: boolean; adminEnabled: boolean }
+export interface AppServerConfig { pricePesewas: number; reportingEnabled: boolean; adminEnabled: boolean; referralsEnabled?: boolean }
 export class AdminApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }

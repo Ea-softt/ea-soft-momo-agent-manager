@@ -71,11 +71,17 @@ export function createBillingServer(config) {
         send(200, { service: 'mom-manager', status: 'ok', paymentProtocol: 'stateless-v1', paymentVerification: 'hosted-page-v2' }); return;
       }
       if (path === '/app/config' && req.method === 'GET') {
-        send(200, { pricePesewas: registry?.state.pricePesewas ?? gateway.price, reportingEnabled: !!registry, adminEnabled: !!registry }); return;
+        send(200, { pricePesewas: registry?.state.pricePesewas ?? gateway.price, reportingEnabled: !!registry, adminEnabled: !!registry, referralsEnabled: !!registry }); return;
       }
       if (path === '/app/heartbeat' && req.method === 'POST') {
         if (!registry) throw new BillingError('User reporting is not configured.', 503);
         send(200, await registry.heartbeat(body)); return;
+      }
+      if (path.startsWith('/referrals/') && req.method === 'POST') {
+        if (!registry) throw new BillingError('Referrals are not configured on the server.', 503);
+        if (path === '/referrals/register') { send(200, await registry.registerReferral(body)); return; }
+        if (path === '/referrals/rewards') { send(200, registry.referralRewards(body)); return; }
+        throw new BillingError('Not found.', 404);
       }
       if (path === '/admin/login' && req.method === 'POST') {
         if (!registry) throw new BillingError('Admin sign-in is not configured on the server.', 503);

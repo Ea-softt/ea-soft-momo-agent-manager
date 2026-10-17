@@ -6,6 +6,7 @@ import { isPurchaseSession } from '../services/paymentCapability';
 import { watchPaymentConfirmation } from '../services/paymentConfirmation';
 import { AdminService, appRequest } from '../services/AdminService';
 import { db } from '../database/database';
+import { ReferralService } from '../services/ReferralService';
 
 const DAY = 86_400_000;
 interface PendingPurchase { purchaseToken: string; url: string }
@@ -53,6 +54,10 @@ export function PremiumGate({ phone, children }: {
         await apply(paid);
         localStorage.removeItem(pendingKey);
         if (mounted.current) { setPending(null); setChecking(false); setError(''); setPaymentMessage(''); }
+        try {
+          const rewarded = await PremiumService.syncReferralRewards(phone);
+          if (rewarded) { accessRevision.current++; await apply(rewarded); }
+        } catch { /* The saved bonus is retried on the next online sync. */ }
       } else if (mounted.current) {
         setPaymentMessage('Waiting for payment confirmation. Premium will activate automatically.');
       }
@@ -76,6 +81,19 @@ export function PremiumGate({ phone, children }: {
         const config = await AdminService.config();
         if (!alive) return;
         if (Number.isSafeInteger(config.pricePesewas) && config.pricePesewas > 0) setCurrentPrice(config.pricePesewas);
+        if (config.referralsEnabled) {
+          try {
+            await ReferralService.register(phone);
+            if (!inFlight.current) {
+              const rewarded = await PremiumService.syncReferralRewards(phone);
+              if (alive && rewarded) { accessRevision.current++; await apply(rewarded); }
+            }
+          } catch {
+            // Do not register a new user's device as an existing user before their code is accepted.
+            if (ReferralService.pendingCode(phone) !== null) return;
+          }
+        }
+        if (!config.referralsEnabled && ReferralService.pendingCode(phone)) return;
         if (config.reportingEnabled) {
           const deviceId = await PremiumService.deviceIdentity();
           const localAccess = await PremiumService.offlineAccess(phone);
@@ -131,6 +149,7 @@ export function PremiumGate({ phone, children }: {
     try {
       let purchase = pending;
       if (!purchase) {
+        await ReferralService.beforePurchase(phone);
         purchase = await PremiumService.startPurchase(phone);
         localStorage.setItem(pendingKey, JSON.stringify(purchase));
         setPending(purchase);

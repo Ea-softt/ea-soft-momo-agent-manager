@@ -32,15 +32,16 @@ import { matchedCarrierResult } from './services/carrierResult';
 import { CustomerNumberInput } from './components/CustomerNumberInput';
 import { TransactionAmountInput } from './components/TransactionAmountInput';
 import { areAlarmsEnabled, setAlarmsEnabled } from './utils/confirmationSound';
-import { History, ClipboardCheck, Settings, Sun, Moon, X } from 'lucide-react';
+import { History, ClipboardCheck, Settings, Sun, Moon, X, Gift } from 'lucide-react';
 import { AgentProfileForm } from './components/AgentProfileForm';
 import { SecuritySettings } from './components/SecuritySettings';
+import { ReferralSettings } from './components/ReferralSettings';
 import { AgentServicesMenu } from './components/AgentServicesMenu';
 import { usePremiumActive } from './services/PremiumContext';
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const premiumActive = usePremiumActive();
-  const [tab, setTab] = useState<'home' | 'transactions' | 'closing' | 'settings'>('home');
+  const [tab, setTab] = useState<'home' | 'transactions' | 'closing' | 'settings' | 'referrals'>('home');
   const [balance, setBalance] = useState<Balance>(db.getBalance());
   const [settings, setSettings] = useState<AppSettings>(db.getSettings());
   const [isDark, setIsDark] = useState(false);
@@ -59,7 +60,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [activeAction, setActiveAction] = useState<CashTransactionType | null>(null);
   useEffect(() => {
     if (!premiumActive) {
-      setTab('home');
+      setTab(current => current === 'referrals' ? current : 'home');
       setActiveAction(action => action === 'CASH_OUT' ? null : action);
       setEditingTransaction(null); setRestoreModalData(null); setShowCustomDateModal(false);
     }
@@ -268,9 +269,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
 
     setActiveAction(null);
-    setAmountInput('');
-    setPhoneInput('');
-    setNotesInput('');
   };
 
   const startCashTransaction = (action: CashTransactionType) => {
@@ -325,7 +323,6 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     }
     try {
       await startFinancialService(action, providerInput, phoneInput, amountInput);
-      setPhoneInput(''); setAmountInput('');
     } catch (error) {
       showToast(error instanceof Error ? error.message : `Could not start ${serviceName} USSD.`);
     }
@@ -382,8 +379,15 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       setPendingConfirmation(null);
       refreshData();
       if (status === 'SUCCESSFUL') {
+        clearTransactionForm();
+        setNotesInput('');
         showToast(`✅ ${res.transaction?.transactionType} of ${pesewasToGhc(res.transaction?.amountPesewas || 0)} recorded!`);
       } else {
+        setPhoneInput(pendingConfirmation.phone);
+        setAmountInput(current => ghcInputToPesewas(current) === pendingConfirmation.amountPesewas
+          ? current : (pendingConfirmation.amountPesewas / 100).toFixed(2));
+        setProviderInput(pendingConfirmation.provider as typeof providerInput);
+        setNotesInput(pendingConfirmation.notes || '');
         showToast(`⚠️ Transaction marked as ${status} (balances unchanged).`);
       }
     } else {
@@ -477,8 +481,9 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 {([
                   { id: 'transactions', label: 'History', icon: History },
                   { id: 'closing', label: 'Closing', icon: ClipboardCheck },
-                  { id: 'settings', label: 'Settings', icon: Settings }
-                ] as const).map(item => <button key={item.id} type="button" disabled={!premiumActive}
+                  { id: 'settings', label: 'Settings', icon: Settings },
+                  { id: 'referrals', label: 'Referrals', icon: Gift }
+                ] as const).map(item => <button key={item.id} type="button" disabled={!premiumActive && item.id !== 'referrals'}
                   aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}>
                   <item.icon size={19} aria-hidden="true" /><span>{item.label}</span>
                 </button>)}
@@ -823,6 +828,13 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       )}
 
       {/* TAB CONTENT: SETTINGS & BACKUP */}
+      {tab === 'referrals' && <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div className="agent-service-heading">
+          <h2 style={{ fontSize: '18px', fontWeight: 'bold' }}>Referrals</h2>
+          <button type="button" className="agent-menu-trigger" aria-label="Close Referrals" onClick={() => setTab('home')}><X size={22} aria-hidden="true" /></button>
+        </div>
+        <ReferralSettings />
+      </div>}
       {tab === 'settings' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div className="agent-service-heading">
@@ -834,6 +846,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           }} />
           <SecuritySettings onSignOut={onSignOut} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} />
           <UssdSettings />
+          <ReferralSettings />
           <section className="account-card">
             <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '6px' }}>Input alarms</h3>
             <p className="account-hint">Sounds for customer number confirmation and amount reminders. Enabled by default.</p>

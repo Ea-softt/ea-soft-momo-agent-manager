@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AdminRegistry, hashAdminPassword } from './admin.mjs';
@@ -18,6 +18,100 @@ function registryFixture(context) {
   const registry = new AdminRegistry(config);
   return { registry, config, advance: value => { now += value; } };
 }
+
+const referredIdentity = { phone: '0201234567', deviceId: 'd'.repeat(64) };
+function paidAccess(f, phoneNumber, sequence = 1) {
+  return { phone: phoneNumber, expiresAt: f.config.clock() + MONTH, paymentReference: `MAM-${sequence.toString(16).padStart(36, '0')}` };
+}
+
+test('a failed registry commit cannot partially grant referral days or consume first-payment eligibility', async context => {
+  const f = registryFixture(context);
+  const owner = await f.registry.registerReferral(identity);
+  await f.registry.registerReferral({ ...referredIdentity, referralCode: owner.code });
+  mkdirSync(f.config.file + '.tmp');
+  await assert.rejects(f.registry.recordPayment(referredIdentity, paidAccess(f, referredIdentity.phone)));
+  assert.equal(f.registry.referralRewards(identity).bonuses.length, 0);
+  assert.equal(f.registry.referralDetails(f.registry.state, referredIdentity.phone).awaitingFirstPayment, true);
+  rmSync(f.config.file + '.tmp', { recursive: true });
+  await f.registry.recordPayment(referredIdentity, paidAccess(f, referredIdentity.phone));
+  assert.equal(f.registry.referralRewards(identity).bonuses.length, 1);
+});
+
+test('first verified Premium payment awards both parties three days once, including concurrent retries and restart', async context => {
+  const f = registryFixture(context);
+  const owner = await f.registry.registerReferral(identity);
+  assert.match(owner.code, /^momo-[0-9]{3}$/);
+  assert.equal((await f.registry.registerReferral(identity)).code, owner.code);
+  const recruit = await f.registry.registerReferral({ ...referredIdentity, referralCode: owner.code.toUpperCase() });
+  assert.equal(recruit.referredByCode, owner.code);
+  assert.equal(recruit.awaitingFirstPayment, true);
+  assert.equal(f.registry.referralRewards(identity).bonuses.length, 0);
+  assert.equal(f.registry.referralRewards(referredIdentity).bonuses.length, 0);
+  const access = paidAccess(f, referredIdentity.phone);
+  await Promise.all([f.registry.recordPayment(referredIdentity, access), f.registry.recordPayment(referredIdentity, access)]);
+  const reopened = new AdminRegistry(f.config);
+  for (const user of [identity, referredIdentity]) {
+    const rewards = reopened.referralRewards(user);
+    assert.equal(rewards.bonuses.length, 1);
+    assert.equal(rewards.bonuses[0].days, 3);
+    assert.equal(rewards.bonuses[0].phone, user.phone);
+  }
+  await reopened.recordPayment(referredIdentity, access);
+  await reopened.recordPayment(referredIdentity, paidAccess(f, referredIdentity.phone, 2));
+  assert.equal(reopened.referralRewards(identity).bonuses.length, 1);
+  assert.equal(reopened.referralDetails(reopened.state, identity.phone).qualifiedReferrals, 1);
+  assert.equal(reopened.referralDetails(reopened.state, referredIdentity.phone).awaitingFirstPayment, false);
+  assert.equal(reopened.referralDetails(reopened.state, referredIdentity.phone).earnedDays, 3);
+});
+
+test('referral codes reject self-referral, invalid codes, existing users, changed attribution and installations owned by another phone', async context => {
+  const f = registryFixture(context);
+  const owner = await f.registry.registerReferral(identity);
+  await assert.rejects(f.registry.registerReferral({ ...identity, referralCode: owner.code }), /yourself/);
+  const unknownCode = owner.code === 'momo-000' ? 'momo-001' : 'momo-000';
+  await assert.rejects(f.registry.registerReferral({ ...referredIdentity, referralCode: unknownCode }), /not found/);
+  for (const referralCode of ['momo-23', 'momo-2311', 'momo-abc', 'MOMO-123456789A']) {
+    assert.throws(() => f.registry.registerReferral({ ...referredIdentity, referralCode }), /valid referral/);
+  }
+  assert.equal(Object.values(f.registry.state.devices).some(device => device.phone === referredIdentity.phone), false);
+  assert.throws(() => f.registry.registerReferral({ ...referredIdentity, referralCode: 12 }), /valid referral/);
+  await f.registry.registerReferral({ ...referredIdentity, referralCode: owner.code });
+  const another = { phone: '0551234567', deviceId: 'e'.repeat(64) };
+  const other = await f.registry.registerReferral(another);
+  await assert.rejects(f.registry.registerReferral({ ...referredIdentity, referralCode: other.code }), /new user/);
+  await assert.rejects(f.registry.registerReferral({ ...referredIdentity, deviceId: identity.deviceId }), error => error.status === 403);
+  assert.throws(() => f.registry.referralRewards({ ...referredIdentity, deviceId: identity.deviceId }), error => error.status === 403);
+  const existing = { phone: '0261234567', deviceId: 'f'.repeat(64) };
+  await f.registry.heartbeat(existing);
+  await assert.rejects(f.registry.registerReferral({ ...existing, referralCode: owner.code }), /new user/);
+  await f.registry.registerReferral(existing);
+  await assert.rejects(f.registry.registerReferral({ ...existing, referralCode: owner.code }), /new user/);
+});
+
+test('a paid user cannot earn a new-user referral reward by reinstalling or registering late', async context => {
+  const f = registryFixture(context);
+  const owner = await f.registry.registerReferral(identity);
+  await f.registry.recordPayment(referredIdentity, paidAccess(f, referredIdentity.phone));
+  await assert.rejects(f.registry.registerReferral({ ...referredIdentity, deviceId: '9'.repeat(64), referralCode: owner.code }), /new user/);
+  assert.equal(Object.keys(f.registry.state.referrals.bonuses).length, 0);
+});
+
+test('reinstallation cannot replay bonuses and each distinct referred payer can earn another three days', async context => {
+  const f = registryFixture(context);
+  const owner = await f.registry.registerReferral(identity);
+  await f.registry.registerReferral({ ...referredIdentity, referralCode: owner.code });
+  await f.registry.recordPayment(referredIdentity, paidAccess(f, referredIdentity.phone));
+  const reinstalled = { ...referredIdentity, deviceId: '9'.repeat(64) };
+  await f.registry.registerReferral(reinstalled);
+  assert.equal(f.registry.referralRewards(reinstalled).bonuses.length, 0);
+  await f.registry.recordPayment(reinstalled, paidAccess(f, referredIdentity.phone, 2));
+  assert.equal(f.registry.referralRewards(identity).bonuses.length, 1);
+  const another = { phone: '0551234567', deviceId: 'e'.repeat(64) };
+  await f.registry.registerReferral({ ...another, referralCode: owner.code });
+  await f.registry.recordPayment(another, paidAccess(f, another.phone, 3));
+  assert.equal(f.registry.referralRewards(identity).bonuses.length, 2);
+  assert.equal(f.registry.referralDetails(f.registry.state, identity.phone).earnedDays, 6);
+});
 
 test('admin credentials are verified on the server and sessions reject tampering, other users and expiry', async context => {
   const f = registryFixture(context);
@@ -110,6 +204,11 @@ test('HTTP admin requires a server session and pricing changes preserve pending 
   assert.equal((await call('/admin/dashboard')).status, 401);
   assert.equal((await call('/admin/price', { pricePesewas: 1, role: 'admin' })).status, 401);
   const session = await (await call('/admin/login', { phone, password })).json();
+  const referrer = { phone: '0551234567', deviceId: 'e'.repeat(64) };
+  const referral = await (await call('/referrals/register', referrer)).json();
+  assert.match(referral.code, /^momo-[0-9]{3}$/);
+  assert.equal((await call('/referrals/register', { ...identity, referralCode: referral.code })).status, 200);
+  assert.equal((await (await call('/referrals/rewards', identity)).json()).bonuses.length, 0);
   assert.equal((await call('/app/heartbeat', { ...identity, email: 'bad' })).status, 400);
   assert.equal((await call('/app/heartbeat', { ...identity, email: 'agent@example.com' })).status, 200);
   const old = await (await call('/purchase/start', identity)).json();
@@ -124,12 +223,18 @@ test('HTTP admin requires a server session and pricing changes preserve pending 
   const options = { ...identity, purchaseToken: old.purchaseToken };
   const proof = gateway.proof(options, 'premium_30_days');
   assert.equal(proof.amount, 550);
+  assert.equal((await (await call('/purchase/verify', options)).json()).paid, false);
+  assert.equal((await (await call('/referrals/rewards', identity)).json()).bonuses.length, 0);
   payments.push({ id: 1, reference: 'PAYSTACK_ADMIN_TEST', status: 'success', amount: proof.amount, currency: 'GHS', paid_at: new Date(f.config.clock()).toISOString(), metadata: gateway.metadata(proof) });
   assert.equal((await (await call('/purchase/verify', options)).json()).paid, true);
   assert.equal((await (await call('/purchase/verify', options)).json()).paid, true);
   const dashboard = await (await call('/admin/dashboard', undefined, session.token)).json();
   assert.equal(dashboard.totals.premium, 1);
-  assert.equal(dashboard.users[0].email, 'agent@example.com');
-  assert.equal(dashboard.users[0].expiresAt, f.config.clock() + MONTH);
+  const paidUser = dashboard.users.find(user => user.phone === identity.phone);
+  assert.equal(paidUser.email, 'agent@example.com');
+  assert.equal(paidUser.expiresAt, f.config.clock() + MONTH);
   assert.equal(new AdminRegistry(f.config).dashboard().pricePesewas, 900);
+  assert.equal((await (await call('/referrals/rewards', identity)).json()).bonuses[0].days, 3);
+  assert.equal((await (await call('/referrals/rewards', referrer)).json()).bonuses.length, 1);
+  assert.equal((await call('/referrals/rewards', { ...identity, deviceId: 'f'.repeat(64) })).status, 403);
 });

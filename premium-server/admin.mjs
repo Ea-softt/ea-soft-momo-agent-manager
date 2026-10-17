@@ -1,4 +1,4 @@
-import { randomBytes, createHash, createHmac, timingSafeEqual, scrypt as scryptCallback } from 'node:crypto';
+import { randomBytes, randomInt, createHash, createHmac, timingSafeEqual, scrypt as scryptCallback } from 'node:crypto';
 import { promisify } from 'node:util';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile, rename } from 'node:fs/promises';
@@ -22,6 +22,7 @@ export class AdminRegistry {
     if (this.state.version !== 1 || !Number.isSafeInteger(this.state.pricePesewas) || this.state.pricePesewas <= 0 || !this.state.devices || !this.state.payments)
       throw new Error('Admin registry is invalid; restore its backup before starting.');
     this.writes = Promise.resolve();
+    this.state.referrals ??= { users: {}, bonuses: {} };
   }
   change(operation) {
     const job = this.writes.then(async () => {
@@ -89,7 +90,81 @@ export class AdminRegistry {
       device.lastVerifiedAt = now;
       state.devices[deviceHash] = device;
       state.payments[access.paymentReference] = { deviceHash, paidAt };
+      const account = state.referrals.users[access.phone];
+      if (account && !account.firstPaidAt) {
+        account.firstPaidAt = now;
+        if (account.referredBy) {
+          const referrer = state.referrals.users[account.referredBy];
+          const referrerDevice = Object.entries(state.devices).filter(([, row]) => row.phone === account.referredBy)
+            .sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt)[0]?.[0];
+          if (!referrer || !referrerDevice) throw new BillingError('Could not credit this referral. Try verifying payment again.', 503);
+          for (const [recipient, target] of [[access.phone, deviceHash], [account.referredBy, referrerDevice]]) {
+            const id = `REF-${randomBytes(16).toString('hex')}`;
+            state.referrals.bonuses[id] = { id, phone: recipient, deviceHash: target, days: 3, awardedAt: now };
+          }
+          account.rewardedAt = now;
+        }
+      }
     });
+  }
+  referralUser(state, phone) {
+    const existing = state.referrals.users[phone];
+    if (existing && /^momo-[0-9]{3}$/i.test(existing.code)) {
+      existing.code = existing.code.toLowerCase();
+      return existing;
+    }
+    const used = new Set(Object.values(state.referrals.users).map(user => user.code.toLowerCase()));
+    const start = randomInt(1000);
+    let code;
+    for (let offset = 0; offset < 1000; offset++) {
+      const candidate = `momo-${String((start + offset) % 1000).padStart(3, '0')}`;
+      if (!used.has(candidate)) { code = candidate; break; }
+    }
+    if (!code) throw new BillingError('All 1,000 referral codes are in use. Contact the administrator.', 503);
+    if (existing) { existing.code = code; return existing; }
+    const deviceHashes = new Set(Object.entries(state.devices).filter(([, device]) => device.phone === phone).map(([id]) => id));
+    const paid = Object.values(state.payments).some(payment => deviceHashes.has(payment.deviceHash));
+    return state.referrals.users[phone] = { code, firstPaidAt: paid ? this.clock() : null, referredBy: null, rewardedAt: null };
+  }
+  referralIdentity({ phone, deviceId }) {
+    if (!/^0[0-9]{9}$/.test(phone || '') || !/^[a-f0-9]{64}$/.test(deviceId || '') || /^0+$/.test(deviceId)) throw new BillingError('Invalid app identity.');
+    return hash(deviceId);
+  }
+  registerReferral(options) {
+    const deviceHash = this.referralIdentity(options), { phone } = options;
+    if (options.referralCode !== undefined && typeof options.referralCode !== 'string') throw new BillingError('Enter a valid referral code.');
+    const code = typeof options.referralCode === 'string' ? options.referralCode.trim().toLowerCase() : '';
+    if (code && !/^momo-[0-9]{3}$/.test(code)) throw new BillingError('Enter a valid referral code, for example momo-231.');
+    return this.change(state => {
+      const device = state.devices[deviceHash];
+      if (device && device.phone !== phone) throw new BillingError('This installation belongs to another number.', 403);
+      const known = !!state.referrals.users[phone];
+      const existing = Object.values(state.devices).some(row => row.phone === phone);
+      const owner = code ? Object.entries(state.referrals.users).find(([, row]) => row.code.toLowerCase() === code)?.[0] : null;
+      if (code && !owner) throw new BillingError('Referral code was not found. Check the code or continue without it.');
+      if (owner === phone) throw new BillingError('You cannot refer yourself.');
+      const account = this.referralUser(state, phone);
+      if (code) {
+        if (known || existing || account.firstPaidAt) {
+          if (account.referredBy !== owner) throw new BillingError('A referral code can only be used when registering a new user.', 409);
+        } else account.referredBy = owner;
+      }
+      if (!device) state.devices[deviceHash] = { phone, companyName: '', email: '', joinedAt: this.clock(), lastSeenAt: this.clock(), expiresAt: 0 };
+      return this.referralDetails(state, phone);
+    });
+  }
+  referralDetails(state, phone) {
+    const account = state.referrals.users[phone];
+    const qualified = Object.values(state.referrals.users).filter(user => user.referredBy === phone && user.rewardedAt).length;
+    const rewards = Object.values(state.referrals.bonuses).filter(bonus => bonus.phone === phone);
+    return { code: account.code, referredByCode: account.referredBy ? this.referralUser(state, account.referredBy).code : null,
+      awaitingFirstPayment: !!account.referredBy && !account.firstPaidAt, qualifiedReferrals: qualified, earnedDays: rewards.length * 3 };
+  }
+  referralRewards(options) {
+    const deviceHash = this.referralIdentity(options);
+    if (this.state.devices[deviceHash]?.phone !== options.phone) throw new BillingError('Register this installation before checking rewards.', 403);
+    return { phone: options.phone, deviceHash, serverNow: this.clock(), pricePesewas: this.state.pricePesewas,
+      bonuses: Object.values(this.state.referrals.bonuses).filter(bonus => bonus.phone === options.phone && bonus.deviceHash === deviceHash) };
   }
   dashboard() {
     const now = this.clock(), grouped = new Map();
