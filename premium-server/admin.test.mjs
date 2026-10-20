@@ -96,6 +96,33 @@ test('a paid user cannot earn a new-user referral reward by reinstalling or regi
   assert.equal(Object.keys(f.registry.state.referrals.bonuses).length, 0);
 });
 
+test('three-digit referral codes stay unique and handle the full code space without blocking payment', async context => {
+  const f = registryFixture(context);
+  f.registry.state.referrals.users = Object.fromEntries(Array.from({ length: 999 }, (_, index) => [
+    `0${String(index).padStart(9, '0')}`,
+    { code: `momo-${String(index).padStart(3, '0')}`, firstPaidAt: null, referredBy: null, rewardedAt: null }
+  ]));
+  const last = await f.registry.registerReferral(identity);
+  assert.equal(last.code, 'momo-999');
+  assert.equal(new AdminRegistry(f.config).state.referrals.users[identity.phone].code, 'momo-999');
+  await assert.rejects(f.registry.registerReferral(referredIdentity), error => error.status === 503);
+  await f.registry.recordPayment(referredIdentity, paidAccess(f, referredIdentity.phone));
+  assert.equal(f.registry.dashboard().users.find(user => user.phone === referredIdentity.phone).premium, 'ACTIVE');
+});
+
+test('old long referral codes are shortened without changing attribution or reward eligibility', async context => {
+  const f = registryFixture(context);
+  await f.registry.registerReferral(identity);
+  const original = f.registry.state.referrals.users[identity.phone];
+  original.code = 'MOMO-123456789A';
+  const changed = await f.registry.registerReferral(identity);
+  assert.match(changed.code, /^momo-[0-9]{3}$/);
+  assert.equal(f.registry.state.referrals.users[identity.phone].firstPaidAt, original.firstPaidAt);
+  await f.registry.registerReferral({ ...referredIdentity, referralCode: changed.code });
+  await f.registry.recordPayment(referredIdentity, paidAccess(f, referredIdentity.phone));
+  assert.equal(new AdminRegistry(f.config).referralRewards(identity).bonuses.length, 1);
+});
+
 test('reinstallation cannot replay bonuses and each distinct referred payer can earn another three days', async context => {
   const f = registryFixture(context);
   const owner = await f.registry.registerReferral(identity);
