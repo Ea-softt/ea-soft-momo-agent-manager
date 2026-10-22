@@ -23,7 +23,7 @@ if (!/^sk_(test|live)_/.test(key || '')) {
         if (typeof metadata?.referrer === 'string') {
           try {
             const referrer = new URL(metadata.referrer);
-            const match = /^\/pay\/(mam-[a-f0-9]{36})\/?$/.exec(referrer.pathname);
+            const match = /^\/pay\/(ea-[a-f0-9]{36})\/?$/.exec(referrer.pathname);
             pageShape = { scheme: referrer.protocol, host: referrer.hostname, appSlug: !!match };
             if (referrer.protocol === 'https:' && ['paystack.com', 'paystack.shop'].includes(referrer.hostname) && match) {
               const pageResponse = await fetch(`https://api.paystack.co/page/${match[1]}`, {

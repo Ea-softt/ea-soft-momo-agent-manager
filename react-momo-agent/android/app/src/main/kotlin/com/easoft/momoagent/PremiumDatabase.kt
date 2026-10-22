@@ -69,7 +69,7 @@ class PremiumDatabase(private val appContext: Context) : SQLiteOpenHelper(appCon
         val trusted = access.getLong("serverNow")
         require(trusted > 0 && access.getLong("expiresAt") > 0 && access.getInt("pricePesewas") > 0) { "Invalid Premium dates" }
         val reference = access.optString("paymentReference")
-        require(access.getString("plan") == "PREMIUM" && Regex("MAM-[a-f0-9]{36}").matches(reference)) { "A new verified payment is required" }
+        require(access.getString("plan") == "PREMIUM" && Regex("EA-[a-f0-9]{36}").matches(reference)) { "A new verified payment is required" }
         val current = load(phone)
         val db = writableDatabase
         db.beginTransaction()

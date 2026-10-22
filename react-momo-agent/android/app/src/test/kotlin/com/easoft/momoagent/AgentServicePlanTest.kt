@@ -15,6 +15,17 @@ class AgentServicePlanTest {
         assertTrue(plan.steps.take(2).all { it.replyKind == "menu_option" })
         assertFalse(plan.steps.any { it.prompt.contains("pin", ignoreCase = true) })
     }
+    @Test fun premiumCashInUsesFixedMtnOptionsAndLeavesAuthorizationToTheUser() {
+        val plan = AgentServicePlan.build("PREMIUM_CASH_IN", "0541021978", "5.50")
+        assertEquals("*171#", plan.code)
+        assertEquals(listOf("3", "1", "0541021978", "0541021978", "5.50"), plan.steps.map { it.reply })
+        assertTrue(plan.steps[3].confirmPhone)
+        assertEquals("{{phoneConfirm}}", plan.steps[3].replyKind)
+        assertEquals("{{amount}}", plan.steps.last().replyKind)
+        assertTrue(plan.steps.take(2).all { it.replyKind == "menu_option" })
+        assertFalse(plan.steps.any { it.prompt.contains("pin", ignoreCase = true) })
+        assertThrows(IllegalArgumentException::class.java) { AgentServicePlan.build("PREMIUM_CASH_IN", "0541021977", "5.50") }
+    }
     @Test fun commissionWithdrawalEntersAmountAndLeavesPinToAgent() {
         val plan = AgentServicePlan.build("WITHDRAW_COMMISSION", amount = "25.50")
         assertEquals("*171#", plan.code)

@@ -38,6 +38,17 @@ class UssdAccessibilityService : AccessibilityService() {
         val prompt = nodes.filter { it.isVisibleToUser && !it.isEditable && it.className?.toString() != "android.widget.EditText" }
             .mapNotNull { it.text?.toString() }.joinToString("\n")
         val inputs = nodes.filter { it.isEditable && it.isEnabled && it.isVisibleToUser }
+        // MTN can render the completed cash-in receipt as a full-screen result
+        // instead of a dialog. Once the PIN screen was observed, the receipt
+        // itself is sufficient evidence; do not require an OK/Close button.
+        if (inputs.isEmpty() && UssdSession.isPremiumPayment && UssdSession.authorizationSeen) {
+            val outcome = UssdResultPolicy.outcome(prompt, UssdSession.phone, UssdSession.amount,
+                UssdSession.referenceSubmitted, UssdSession.authorizationSeen, UssdSession.isFinancialService, true)
+            if (outcome != null) {
+                try { UssdSession.complete(outcome, UssdResultPolicy.transactionId(prompt)) } catch (_: Exception) { UssdSession.pause("needs_attention") }
+                return
+            }
+        }
         if (UssdSession.referenceSubmitted && Regex("\\b(pin|password|passcode)\\b", RegexOption.IGNORE_CASE).containsMatchIn(prompt) && inputs.isNotEmpty()) {
             UssdSession.observeAuthorization()
             return
@@ -51,9 +62,10 @@ class UssdAccessibilityService : AccessibilityService() {
                 if (terminal) UssdSession.finish("completed")
                 return
             }
-            val outcome = UssdResultPolicy.outcome(prompt, UssdSession.phone, UssdSession.amount, UssdSession.referenceSubmitted, UssdSession.authorizationSeen, UssdSession.isFinancialService)
+            val outcome = UssdResultPolicy.outcome(prompt, UssdSession.phone, UssdSession.amount,
+                UssdSession.referenceSubmitted, UssdSession.authorizationSeen, UssdSession.isFinancialService, UssdSession.isPremiumPayment)
             if (outcome != null) {
-                try { UssdSession.complete(outcome) } catch (_: Exception) { UssdSession.pause("needs_attention") }
+                try { UssdSession.complete(outcome, UssdResultPolicy.transactionId(prompt)) } catch (_: Exception) { UssdSession.pause("needs_attention") }
                 return
             }
             if (UssdSession.authorizationSeen) UssdSession.pause("needs_attention")

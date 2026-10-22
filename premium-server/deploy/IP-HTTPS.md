@@ -30,7 +30,7 @@ systemctl show certbot.service --property=ExecStart
 
 The effective `ExecStart` must use `/opt/mom-manager-certbot/bin/certbot`. This preserves the existing twice-daily schedule and upgrades its renewal client. Use this existing-timer approach on the supplied server; do not additionally enable `mom-manager-certbot-renew.timer`.
 
-Upload the gateway source and these deployment files to `/var/www/mom-manager/`. Do not overwrite another app in that directory: inspect it first. Create a private server `.env` from the example and configure the Paystack test key there, `PUBLIC_URL=https://104.248.239.23/premium`, and `MONTHLY_PRICE_PESEWAS=550`. No database is used. For an older billing deployment, stop `mom-manager` and run the legacy database cleanup described in `premium-server/README.md`. Start `mom-manager` as a separate PM2 process, checking its existing name and port 8787 first.
+Upload the gateway source and these deployment files to `/var/www/mom-manager/`. Do not overwrite another app in that directory: inspect it first. Create a private server `.env` from the example and configure the Paystack test key there, `PUBLIC_URL=https://104.248.239.23/premium`, `MONTHLY_PRICE_PESEWAS=550`, and the admin settings in [ADMIN.md](../ADMIN.md); the updated app needs the admin registry for MTN payment review. No SQL database is used. For an older billing deployment, stop `mom-manager` and run the legacy database cleanup described in `premium-server/README.md`. Start `mom-manager` as a separate PM2 process, checking its existing name and port 8787 first.
 
 ## Certificate validation site
 

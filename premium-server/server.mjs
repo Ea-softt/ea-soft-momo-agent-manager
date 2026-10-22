@@ -44,7 +44,8 @@ export function createBillingServer(config) {
       const now = Date.now(), ip = req.socket.remoteAddress || 'unknown';
       // In-memory request limits contain only IP counts, never payment/user records.
       if (limits.size > 10_000) for (const [key, value] of limits) if (value.until <= now) limits.delete(key);
-      const authWork = path.startsWith('/auth/') || path === '/admin/login' || path === '/purchase/start' || path === '/recovery/start' || path === '/recovery/complete';
+      const authWork = path.startsWith('/auth/') || path === '/admin/login' || path === '/purchase/start' ||
+        path === '/purchase/manual/start' || path === '/purchase/manual/submit' || path === '/recovery/start' || path === '/recovery/complete';
       const key = `${ip}:${authWork ? 'auth' : 'api'}`;
       const limit = limits.get(key);
       const bucket = limit && limit.until > now ? limit : { count: 0, until: now + 60_000 };
@@ -91,12 +92,28 @@ export function createBillingServer(config) {
         if (!registry) throw new BillingError('Admin is not configured on the server.', 503);
         registry.authorize(req.headers.authorization);
         if (path === '/admin/dashboard' && req.method === 'GET') { send(200, registry.dashboard()); return; }
+        if (path === '/admin/notifications' && req.method === 'POST') { send(200, registry.notifications(body)); return; }
         if (path === '/admin/price' && req.method === 'POST') { send(200, await registry.setPrice(body)); return; }
+        if (path === '/admin/users/update' && req.method === 'POST') { send(200, await registry.updateUser(body)); return; }
+        if (path === '/admin/users/delete' && req.method === 'POST') { send(200, await registry.deleteUser(body)); return; }
+        if (path === '/admin/manual-payments/review' && req.method === 'POST') { send(200, await registry.reviewManualPayment(body)); return; }
         throw new BillingError('Not found.', 404);
       }
       const callback = new URL('payment/return', publicUrl).href;
       const operations = {
         '/purchase/start': () => gateway.startPurchase(body, callback),
+        '/purchase/manual/start': () => {
+          if (!registry) throw new BillingError('Manual Premium payment review is not configured.', 503);
+          return registry.startManualPayment(body);
+        },
+        '/purchase/manual/submit': () => {
+          if (!registry) throw new BillingError('Manual Premium payment review is not configured.', 503);
+          return registry.submitManualPayment(body);
+        },
+        '/purchase/manual/status': () => {
+          if (!registry) throw new BillingError('Manual Premium payment review is not configured.', 503);
+          return registry.manualPaymentStatus(body);
+        },
         '/purchase/verify': () => gateway.verifyPurchase(body),
         '/recovery/start': () => gateway.startRecovery(body, callback),
         '/recovery/verify': () => gateway.verifyRecovery(body),

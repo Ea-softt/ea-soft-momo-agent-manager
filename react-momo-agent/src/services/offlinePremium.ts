@@ -14,7 +14,7 @@ export class OfflinePremium {
   }
   applyPayment(phone: string, receipt: PremiumAccess): PremiumAccess {
     validateAccess(receipt, phone);
-    if (receipt.plan !== 'PREMIUM' || !/^MAM-[a-f0-9]{36}$/.test(receipt.paymentReference || '')) throw new Error('A new verified payment is required.');
+    if (receipt.plan !== 'PREMIUM' || !/^EA-[a-f0-9]{36}$/.test(receipt.paymentReference || '')) throw new Error('A new verified payment is required.');
     const current = this.load(phone);
     const saved = JSON.parse(this.storage.getItem(this.key(phone)) || 'null') as CachedAccess | null;
     const payments = saved?.payments || [];

@@ -9,6 +9,7 @@ export function AdminDashboard({ session, onSignOut }: { session: AdminSession; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [reviewMessage, setReviewMessage] = useState('');
   const handleError = (cause: unknown) => {
     if (cause instanceof AdminApiError && cause.status === 401) { onSignOut(); return; }
     setError(cause instanceof Error ? cause.message : 'Could not load admin data.');
@@ -52,6 +53,31 @@ export function AdminDashboard({ session, onSignOut }: { session: AdminSession; 
           <button type="submit" className="account-primary" disabled={busy}>{busy ? 'Saving…' : 'Save price'}</button>
         </form>
         {message && <p role="status" className="account-hint">{message}</p>}
+      </section>
+      <section className="account-card">
+        <h2>MTN Premium payment review</h2>
+        <p className="account-hint">Check each transaction in the company’s MTN merchant records before approving. A carrier prompt or user claim is not proof of payment.</p>
+        {(data.pendingManualPayments || []).length ? <div className="admin-table-scroll"><table className="admin-users-table">
+          <thead><tr><th>Agent phone</th><th>Amount</th><th>Recipient</th><th>Carrier transaction ID</th><th>Submitted (UTC)</th><th>Review</th></tr></thead>
+          <tbody>{(data.pendingManualPayments || []).map(payment => <tr key={payment.claimId}>
+            <td>{payment.phone}</td><td>{pesewasToGhc(payment.amountPesewas)}</td><td>{payment.recipient}</td>
+            <td>{payment.transactionId}</td><td>{new Date(payment.submittedAt).toLocaleString(undefined, { timeZone: 'UTC' })}</td>
+            <td><button type="button" className="account-primary" disabled={busy} onClick={async () => {
+              if (!window.confirm(`Approve only after independently confirming transaction ${payment.transactionId} for ${pesewasToGhc(payment.amountPesewas)} to ${payment.recipient} in the MTN merchant records.`)) return;
+              setBusy(true); setError(''); setMessage('');
+              try {
+                await AdminService.reviewManualPayment(session.token, payment.claimId, 'approve');
+                setData(await AdminService.dashboard(session.token)); setReviewMessage(`Payment for ${payment.phone} approved; Premium access is available on their installation.`);
+              } catch (cause) { handleError(cause); } finally { setBusy(false); }
+            }}>Approve</button>{' '}<button type="button" className="account-secondary" disabled={busy} onClick={async () => {
+              setBusy(true); setError(''); setMessage('');
+              try {
+                await AdminService.reviewManualPayment(session.token, payment.claimId, 'reject');
+                setData(await AdminService.dashboard(session.token)); setReviewMessage(`Payment claim for ${payment.phone} rejected.`);
+              } catch (cause) { handleError(cause); } finally { setBusy(false); }
+            }}>Reject</button></td>
+          </tr>)}</tbody></table></div> : <p className="account-hint">No MTN payment claims need review.</p>}
+        {reviewMessage && <p role="status" className="account-hint">{reviewMessage}</p>}
       </section>
       <section className="account-card">
         <h2>Users</h2><p className="account-hint">Active means seen in the last 24 hours. Premium shows the latest app report or verified payment, as labelled. Offline updates appear after reconnection. Counts cover apps connected to this server.</p>

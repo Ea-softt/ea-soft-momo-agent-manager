@@ -55,7 +55,7 @@ export function ReferralSettings() {
       try { ReferralService.saveSignup(phone, code); void refresh(phone); }
       catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save the code.'); }
     }}>
-      <label htmlFor="pending-referral">Registration referral code (optional)<input id="pending-referral" value={code} maxLength={8} autoCapitalize="none" disabled={busy} placeholder="momo-231" onChange={event => setCode(event.target.value.toLowerCase())} /></label>
+      <label htmlFor="pending-referral">Registration referral code (optional)<input id="pending-referral" inputMode="numeric" value={code} maxLength={3} disabled={busy} placeholder="231" onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 3))} /></label>
       <button type="submit" className="account-secondary" disabled={busy}>Check code</button>
       <button type="button" className="account-secondary" disabled={busy} onClick={() => { ReferralService.saveSignup(phone, ''); setCode(''); void refresh(phone); }}>Continue without a referral</button>
     </form>}

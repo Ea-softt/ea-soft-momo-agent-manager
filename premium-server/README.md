@@ -1,8 +1,8 @@
-﻿# Paystack payment gateway
+# Premium payment gateway
 
-Premium initially costs **GH₵5.50 for 30 days**. The optional [admin area](ADMIN.md) lets **0541021978** sign in on the same app login screen, change the price, and view user counts, Premium status and recent activity. Enabling it adds a private persistent user/activity registry and verified payment reference identifiers; read the setup and storage details before deployment.
+Premium initially costs **GH₵5.50 for 30 days**. The [admin area](ADMIN.md) lets **0541021978** sign in on the same app login screen, change the price, review MTN payment claims, and view user counts, Premium status and recent activity. The updated app requires admin-enabled server storage for manual claim review; read the setup and storage details before deployment.
 
-With admin disabled, this server only creates Paystack checkout and verifies payment through Paystack's API. It does not use a database or save receipts, accounts, passwords, payment sessions, or Premium day balances. Payment history stays in Paystack. Phone numbers and payment data are processed transiently to create and verify checkout; they are not logged by this application. Only temporary IP request counts and active-request counts are held in memory for rate limiting.
+The updated app starts an MTN cash-in claim. After completing the MTN transfer, the agent enters the transaction ID and sends it to the admin review queue. Premium activates for 30 days only after an admin independently confirms and approves the payment. Paystack remains in use for paid local-password recovery and for older pending purchase sessions. The server does not use a SQL database; with admin enabled, its private `admin.json` stores claim status and carrier transaction IDs alongside reporting data. It never stores the user's PIN or a full carrier receipt.
 
 Premium days and applied payment references stay in protected Android storage, outside financial backups. New installations start at **0 days**. Reinstalling or clearing app data removes the local balance and installation identity. A new verified purchase or a new server-authorized referral reward can grant days on that installation. Restarting or updating the app keeps its unused days, and each paid checkout adds 30 days only once. The [referral program](ADMIN.md#referral-rewards) adds **3 days to both users** after a referred new user's first verified Premium payment.
 
@@ -13,9 +13,15 @@ Premium days and applied payment references stay in protected Android storage, o
 3. Run `npm start` behind an HTTPS reverse proxy, binding to loopback port 8787. Never package the Paystack secret in the app.
 4. Set the Android app's `VITE_PREMIUM_API_URL` to the same secure gateway address and build/sync the updated app. The native allowlist currently requires `https://104.248.239.23/premium`.
 
-## Payment verification
+## MTN Premium payment review
 
-The payment button requests `/purchase/start` directly and opens its Paystack URL. It does not require a health/version check. Signed gateway checkout tokens and legacy opaque purchase tokens are both supported. Android verifies a legacy token through the allowlisted `/purchase/verify` API and applies one month locally, using a stable token-derived reference for duplicate protection; it never restores that server's account-wide balance. The optional `/health` protocol marker remains available for deployment checks. Deploy this gateway to stop the old server from storing accounts and receipts and to enable stateless paid password recovery.
+The updated Android app requests `/purchase/manual/start`, which snapshots the current configured price and the fixed company recipient `0541021978` into an installation-bound claim. It then starts MTN `*171#` with options 3 and 1, enters that recipient twice and the saved price, and stops before authorization. The user enters their PIN and confirms manually. Only a completed matching carrier receipt with a financial transaction ID can be submitted to `/purchase/manual/submit`; the pre-payment “will be … continue?” prompt is not treated as success.
+
+Each carrier transaction ID can be submitted only once. Submission leaves the claim pending in the admin portal; the admin must reconcile the transaction ID against company merchant records and approve or reject it. Approval provides one 30-day grant through `/purchase/manual/status`; the Android app applies it once to the installation that created the claim. Claim tokens are random, installation-bound and stored on the server only as hashes. This flow requires the admin registry and updated backend and Android app; enabling it deliberately stores claim metadata and carrier transaction IDs in `admin.json`.
+
+## Paystack compatibility and recovery
+
+`/purchase/start` and `/purchase/verify` remain available for older app versions and already-pending Paystack purchases. Signed gateway checkout tokens and legacy opaque purchase tokens are both supported. Android verifies a legacy token through the allowlisted `/purchase/verify` API and applies one month locally, using a stable token-derived reference for duplicate protection; it never restores that server's account-wide balance. The optional `/health` protocol marker remains available for deployment checks.
 
 `/purchase/start` creates a fixed-amount hosted Paystack page that collects email on Paystack. It returns a signed 24-hour checkout capability to the app, tied to the phone, installation hash, amount, currency, purpose, and a random reference. This capability lives on the phone; the server does not retain it. Its HMAC uses the server-only Paystack secret, so do not rotate that key while checkout sessions are pending.
 
@@ -47,7 +53,7 @@ npm test
 pm2 restart mom-manager --update-env
 ```
 
-Remove any other legacy billing database copies or backups from this server if payment records must exist only in Paystack. The stateless mode creates no replacement storage; enabling admin deliberately creates the reporting registry described in [ADMIN.md](ADMIN.md). Preserve that registry during upgrades. Old `billing.mjs` is obsolete and is no longer imported. `DATABASE_PATH` can be removed from `.env` after cleanup. Do not restart or change `ea-soft-api`.
+Remove any other legacy billing database copies or backups from this server. Existing Paystack transactions remain in Paystack; new manual MTN claim and review metadata is stored in the private admin registry described in [ADMIN.md](ADMIN.md). Preserve that registry during upgrades. Old `billing.mjs` is obsolete and is no longer imported. `DATABASE_PATH` can be removed from `.env` after cleanup. Do not restart or change `ea-soft-api`.
 
 Run `npm run check:paystack` for a read-only key check. Tests simulate Paystack checkout, pending/failed payment, mismatched amounts and metadata, signed capability tampering, restart, reinstall, pagination, local one-use recovery policy, and absence of server database writes. Test real checkout on Android before publishing the updated app.
 

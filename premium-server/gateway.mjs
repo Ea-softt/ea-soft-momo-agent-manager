@@ -56,7 +56,7 @@ export class PaymentGateway {
     catch { throw new BillingError('Invalid payment session.', 403); }
     const identity = this.identity(options);
     if (!value || value.phone !== identity.phone || value.deviceHash !== identity.deviceHash || value.purpose !== purpose ||
-        !/^MAM-[a-f0-9]{36}$/.test(value.reference || '') || !['page', 'transaction'].includes(value.mode) ||
+        !/^EA-[a-f0-9]{36}$/.test(value.reference || '') || !['page', 'transaction'].includes(value.mode) ||
         !Number.isSafeInteger(value.createdAt) || !Number.isSafeInteger(value.expiresAt) ||
         value.expiresAt !== value.createdAt + DAY || !Number.isSafeInteger(value.amount) || value.amount <= 0 || value.currency !== 'GHS')
       throw new BillingError('Payment does not belong to this phone and installation.', 403);
@@ -67,6 +67,29 @@ export class PaymentGateway {
     return { order_reference: proof.reference, installation_hash: proof.deviceHash,
       phone_hash: hash(proof.phone), purpose: proof.purpose };
   }
+  /** Paystack lists custom_fields under Transaction Details; kept out of metadata() so verification is unchanged. */
+  receiptMetadata(proof) {
+    const dateParts = new Intl.DateTimeFormat('en-US', {
+      day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Accra'
+    }).formatToParts(new Date(proof.createdAt));
+    const day = dateParts.find(part => part.type === 'day').value;
+    const month = dateParts.find(part => part.type === 'month').value;
+    const year = dateParts.find(part => part.type === 'year').value;
+    const ordinal = Number(day) % 100 >= 11 && Number(day) % 100 <= 13
+      ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[Number(day) % 10] || 'th');
+    const transactionDate = `${day}${ordinal} ${month}, ${year}`;
+    const custom_fields = [
+      { display_name: 'Reference', variable_name: 'reference', value: proof.reference },
+      { display_name: 'Receipt Number', variable_name: 'receipt_number', value: '10101' },
+      { display_name: 'Date', variable_name: 'date', value: transactionDate },
+      { display_name: 'Package', variable_name: 'package', value: 'Daily' },
+      { display_name: 'Hotspot Profile', variable_name: 'hotspot_profile', value: 'DAILY' },
+      { display_name: 'Voucher Username', variable_name: 'voucher_username', value: '947' },
+      { display_name: 'Voucher Password', variable_name: 'voucher_password', value: '795' },
+      { display_name: 'Phone', variable_name: 'phone', value: `+233${proof.phone.slice(1)}` }
+    ];
+    return { ...this.metadata(proof), custom_fields };
+  }
   async start(options, callbackUrl, purpose) {
     const identity = this.identity(options);
     const direct = purpose === 'premium_recovery';
@@ -74,12 +97,12 @@ export class PaymentGateway {
     if (direct && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))
       throw new BillingError('Enter a valid payment receipt email.');
     const createdAt = this.clock();
-    const proof = { ...identity, reference: `MAM-${randomBytes(18).toString('hex')}`, purpose,
+    const proof = { ...identity, reference: `EA-${randomBytes(18).toString('hex')}`, purpose,
       mode: direct ? 'transaction' : 'page', amount: this.price, currency: 'GHS', createdAt, expiresAt: createdAt + DAY };
     let url;
     if (direct) {
       const result = await this.paystack('/transaction/initialize', { email, amount: proof.amount, currency: proof.currency,
-        reference: proof.reference, callback_url: callbackUrl, channels: ['mobile_money', 'card'], metadata: this.metadata(proof) });
+        reference: proof.reference, callback_url: callbackUrl, channels: ['mobile_money', 'card'], metadata: this.receiptMetadata(proof) });
       const checkout = new URL(result.authorization_url);
       if (checkout.protocol !== 'https:' || checkout.hostname !== 'checkout.paystack.com') throw new BillingError('Invalid payment address.', 502);
       url = checkout.href;
@@ -87,7 +110,7 @@ export class PaymentGateway {
       const slug = proof.reference.toLowerCase();
       const page = await this.paystack('/page', { name: 'MoMo Agent Manager Premium',
         description: `GH₵${(proof.amount / 100).toFixed(2)} for 30 days of Premium access`, amount: proof.amount, currency: proof.currency,
-        fixed_amount: true, slug, type: 'payment', redirect_url: callbackUrl, metadata: this.metadata(proof) });
+        fixed_amount: true, slug, type: 'payment', redirect_url: callbackUrl, metadata: this.receiptMetadata(proof) });
       if (page.slug !== slug) throw new BillingError('Invalid payment page.', 502);
       url = `https://paystack.com/pay/${slug}`;
     }

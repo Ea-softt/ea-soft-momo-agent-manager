@@ -6,15 +6,20 @@ data class AgentServicePlan(val code: String, val steps: List<UssdStep>) {
     companion object {
         fun build(action: String, phone: String = "", amount: String = ""): AgentServicePlan {
             fun option(number: String) = UssdStep(number, number, replyKind = "menu_option")
-            if (action in listOf("PAY_TO_AGENT", "AIRTIME")) {
+            if (action == "PREMIUM_CASH_IN") require(phone == "0541021978") { "Premium cash-in must use the configured company number" }
+            if (action in listOf("PAY_TO_AGENT", "AIRTIME", "PREMIUM_CASH_IN")) {
                 require(Regex("0[0-9]{9}").matches(phone)) { "Enter exactly 10 phone digits, starting with 0" }
             }
-            if (action in listOf("PAY_TO_AGENT", "AIRTIME", "WITHDRAW_COMMISSION")) {
+            if (action in listOf("PAY_TO_AGENT", "AIRTIME", "WITHDRAW_COMMISSION", "PREMIUM_CASH_IN")) {
                 require(Regex("[0-9]{1,9}(?:\\.[0-9]{1,2})?").matches(amount) && BigDecimal(amount) > BigDecimal.ZERO) { "Enter a valid amount with at most two decimal places" }
             }
             return when (action) {
                 // Leave the carrier reference prompt and all remaining steps to the agent.
                 "PAY_TO_AGENT" -> AgentServicePlan("*171#", listOf(option("1"), option("1"),
+                    UssdStep("Mobile number", phone, replyKind = "{{phone}}"),
+                    UssdStep("Re-enter number", phone, true, "{{phoneConfirm}}"),
+                    UssdStep("Amount", amount, replyKind = "{{amount}}")))
+                "PREMIUM_CASH_IN" -> AgentServicePlan("*171#", listOf(option("3"), option("1"),
                     UssdStep("Mobile number", phone, replyKind = "{{phone}}"),
                     UssdStep("Re-enter number", phone, true, "{{phoneConfirm}}"),
                     UssdStep("Amount", amount, replyKind = "{{amount}}")))

@@ -32,19 +32,18 @@ is required only for payment. New members and reinstalled apps must make a new
 verified payment; billing sign-in alone never saves or unlocks old paid access.
 Verified paid expiry is saved for offline use. Existing records and balances are retained.
 Premium days belong only to this installation. Uninstalling or clearing app data
-starts Premium at zero, even when signing in with the same phone number. The server
-only opens and verifies payments; receipts stay in Paystack. A new verified purchase
-adds 30 days; early renewals keep unused local days and each receipt counts once.
-The payment button opens Paystack directly with no in-app activation, billing login,
-or receipt email screen. When no email is saved, Paystack's hosted payment page
-collects payment details; server verification unlocks access when the agent returns.
-Saved pending payments are checked on app startup, on return from the payment browser,
-and every six seconds while the app is visible, including delayed mobile-money payments.
-Payment confirmation is automatic: there is no Check payment button. A verified successful
-payment activates Premium and enables the services immediately, without another tap.
-Payment does not compare the app password with a Premium password. A temporary
-purchase token identifies the phone and checkout; only its verified payment saves
-offline access. The app password remains solely the local record sign-in.
+starts Premium at zero, even when signing in with the same phone number. The Premium
+button starts MTN `*171#` cash-in using option 3, option 1, the company number
+0541021978 twice, and the current price from the server setting. Enter the MoMo PIN
+and approve the transfer yourself on the carrier prompt; the app never reads or saves
+the PIN. A completed carrier receipt and transaction ID are sent as a claim for manual
+company review. Premium remains locked until an admin independently verifies the
+transaction in the merchant records and approves it. Approval adds 30 days; early
+renewals keep unused local days and each approval counts once. The pre-payment
+“will be … continue?” prompt is not a receipt and never activates Premium.
+Only the installation that started the claim can receive the approved offline access.
+Existing pending Paystack checkouts from older app versions can still be completed.
+The app password remains solely the local record sign-in.
 
 The app password is separate from your carrier MoMo PIN. Settings lets you edit
 the company name, contact number, and optional company address. Editing the
@@ -215,4 +214,3 @@ Android prompt-protection tests run with `:app:testDebugUnitTest` via Gradle.
 
 Native builds and device testing require the platform tools above. See
 [Capacitor setup](https://capacitorjs.com/docs/getting-started/environment-setup).
-

@@ -67,6 +67,15 @@ class UssdResultPolicyTest {
         assertNull(UssdResultPolicy.outcome(cashOut, "0241234567", "0.00", true, true))
         assertNull(UssdResultPolicy.outcome(cashIn.replace("Financial Transaction Id: 90671672776.", ""), "0241234567", "50.00", true, true))
     }
+    @Test fun premiumCashInRequiresTheCompletedMatchingMtnReceiptAndReturnsOnlyItsTransactionId() {
+        val prompt = "Cash In made for GHS 5.50 to 233541021978. Financial Transaction Id: 90671672776."
+        assertNull(UssdResultPolicy.outcome("Cash In made from COMPANY will be GHS 5.50 to 233541021978. Continue?", "0541021978", "5.50", true, true, true, true))
+        assertNull(UssdResultPolicy.outcome(prompt, "0541021978", "5.50", true, false, true, true))
+        assertNull(UssdResultPolicy.outcome(prompt, "0541021978", "5.00", true, true, true, true))
+        assertEquals("SUCCESSFUL", UssdResultPolicy.outcome(prompt, "0541021978", "5.50", true, true, true, true))
+        assertEquals("90671672776", UssdResultPolicy.transactionId(prompt))
+        assertNull(UssdResultPolicy.transactionId("Transaction successful"))
+    }
     @Test fun menusRequestsAmbiguousResultsAndTimeoutsAreNeverSuccessOrFailure() {
         for (message in listOf("Enter PIN", "Confirm amount GHS 100.01", "Request submitted successfully", "Login successful", "Connection timed out", "Processing transaction", "Transaction successful? 0241234567 GHS 100.01", "Transaction successful but transaction failed. 0241234567 GHS 100.01")) assertNull(result(message))
     }

@@ -13,7 +13,7 @@ export const referralUpdated = 'momo-referral-updated';
 export const ReferralService = {
   saveSignup(phone: string, referralCode: string) {
     const code = referralCode.trim().toLowerCase();
-    if (code && !/^momo-[0-9]{3}$/.test(code)) throw new Error('Enter a referral code in the format momo-231.');
+    if (code && !/^[0-9]{3}$/.test(code)) throw new Error('Enter a three-digit referral code, for example 231.');
     localStorage.setItem(signupKey(phone), JSON.stringify({ code }));
   },
   pendingCode(phone: string): string | null {
@@ -23,7 +23,7 @@ export const ReferralService = {
   cached(phone: string): ReferralStatus | null {
     try {
       const status = JSON.parse(localStorage.getItem(statusKey(phone)) || 'null');
-      return status && /^momo-[0-9]{3}$/.test(status.code) ? status : null;
+      return status && /^[0-9]{3}$/.test(status.code) ? status : null;
     } catch { return null; }
   },
   async register(phone: string): Promise<ReferralStatus> {

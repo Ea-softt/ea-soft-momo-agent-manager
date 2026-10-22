@@ -3,6 +3,7 @@ import { validateAccess, type PremiumAccess } from './premiumAccess';
 import { OfflinePremium } from './offlinePremium';
 import { isPurchaseSession } from './paymentCapability';
 import { createPurchaseCheckout } from './purchaseCheckout';
+import { networkRequest } from './networkRequest.ts';
 export { premiumRemaining } from './premiumAccess';
 export type { PremiumAccess } from './premiumAccess';
 
@@ -13,6 +14,7 @@ interface PremiumNative {
   getPremiumClock(): Promise<{ milliseconds: number }>;
   loadPremiumAccess(): Promise<{ access: PremiumAccess | null }>;
   confirmPremiumPurchase(options: { server: string; phone: string; purchaseToken: string }): Promise<{ paid: boolean; access?: PremiumAccess }>;
+  confirmManualPremiumPurchase(options: { server: string; phone: string; claimToken: string }): Promise<{ status: string; access?: PremiumAccess }>;
   syncReferralRewards(options: { server: string; phone: string }): Promise<{ access: PremiumAccess | null }>;
 }
 const native = registerPlugin<PremiumNative>('AgentAuth');
@@ -33,6 +35,16 @@ async function phoneDeviceId() {
   const deviceId = (await native.getPremiumDeviceIdentity()).deviceId;
   if (!/^[a-f0-9]{64}$/.test(deviceId) || /^0+$/.test(deviceId)) throw new Error('This installation could not be identified for payment.');
   return deviceId;
+}
+async function manualPaymentRequest<T>(path: string, body: object): Promise<T> {
+  if (!premiumServerUrl || new URL(premiumServerUrl).protocol !== 'https:') throw new Error('Premium requires a secure billing server.');
+  const response = await networkRequest(`${premiumServerUrl}${path}`, {
+    method: 'POST', signal: AbortSignal.timeout(15_000), cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  const result = await response.json();
+  if (!response.ok) throw new PremiumError(result?.error || 'Could not reach the billing server.', response.status);
+  return result as T;
 }
 export const PremiumService = {
   async syncReferralRewards(phone: string) {
@@ -56,6 +68,39 @@ export const PremiumService = {
   async startPurchase(phone: string) {
     const deviceId = await phoneDeviceId();
     return createPurchaseCheckout(premiumServerUrl, phone, deviceId);
+  },
+  async startManualPurchase(phone: string) {
+    const deviceId = await phoneDeviceId();
+    const result = await manualPaymentRequest<{ claimToken: string; pricePesewas: number; recipient: string; expiresAt: number }>(
+      '/purchase/manual/start', { phone, deviceId });
+    if (!/^[A-Za-z0-9_-]{43}$/.test(result.claimToken) || !Number.isSafeInteger(result.pricePesewas) ||
+        result.pricePesewas <= 0 || result.recipient !== '0541021978' || !Number.isSafeInteger(result.expiresAt))
+      throw new Error('The billing server returned invalid payment details.');
+    return result;
+  },
+  async submitManualPurchase(phone: string, claimToken: string, transactionId: string) {
+    const deviceId = await phoneDeviceId();
+    if (!/^[A-Za-z0-9_-]{43}$/.test(claimToken) || !/^[0-9]{8,20}$/.test(transactionId))
+      throw new Error('Invalid carrier payment details.');
+    return manualPaymentRequest<{ status: string }>('/purchase/manual/submit', { phone, deviceId, claimToken, transactionId });
+  },
+  async verifyManualPurchase(phone: string, claimToken: string) {
+    if (!android()) throw new Error('Use the installed Android app for payment.');
+    if (!/^[A-Za-z0-9_-]{43}$/.test(claimToken)) throw new PremiumError('Payment session expired. Start payment again.', 410);
+    let result;
+    try {
+      result = await native.confirmManualPremiumPurchase({ server: premiumServerUrl, phone, claimToken });
+    } catch (cause) {
+      const error = cause as { message?: string; code?: string };
+      throw new PremiumError(error.message || 'Could not check payment review status.', Number(error.code) || 502);
+    }
+    if (!['started', 'pending_review', 'approved', 'rejected', 'expired'].includes(result.status))
+      throw new Error('The billing server returned an invalid review status.');
+    if (result.status !== 'approved') return { status: result.status, access: null };
+    if (!result.access) throw new Error('The approved payment did not include Premium access.');
+    const access = validateAccess(result.access, phone);
+    if (!access.active || access.plan !== 'PREMIUM') throw new Error('Approved Premium access has expired.');
+    return { status: result.status, access };
   },
   async verifyPurchase(phone: string, purchaseToken: string) {
     if (!android()) throw new Error('Use the installed Android app for payment.');

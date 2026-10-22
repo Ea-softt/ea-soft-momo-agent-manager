@@ -21,7 +21,7 @@ function registryFixture(context) {
 
 const referredIdentity = { phone: '0201234567', deviceId: 'd'.repeat(64) };
 function paidAccess(f, phoneNumber, sequence = 1) {
-  return { phone: phoneNumber, expiresAt: f.config.clock() + MONTH, paymentReference: `MAM-${sequence.toString(16).padStart(36, '0')}` };
+  return { phone: phoneNumber, expiresAt: f.config.clock() + MONTH, paymentReference: `EA-${sequence.toString(16).padStart(36, '0')}` };
 }
 
 test('a failed registry commit cannot partially grant referral days or consume first-payment eligibility', async context => {
@@ -40,7 +40,7 @@ test('a failed registry commit cannot partially grant referral days or consume f
 test('first verified Premium payment awards both parties three days once, including concurrent retries and restart', async context => {
   const f = registryFixture(context);
   const owner = await f.registry.registerReferral(identity);
-  assert.match(owner.code, /^momo-[0-9]{3}$/);
+  assert.match(owner.code, /^[0-9]{3}$/);
   assert.equal((await f.registry.registerReferral(identity)).code, owner.code);
   const recruit = await f.registry.registerReferral({ ...referredIdentity, referralCode: owner.code.toUpperCase() });
   assert.equal(recruit.referredByCode, owner.code);
@@ -68,9 +68,9 @@ test('referral codes reject self-referral, invalid codes, existing users, change
   const f = registryFixture(context);
   const owner = await f.registry.registerReferral(identity);
   await assert.rejects(f.registry.registerReferral({ ...identity, referralCode: owner.code }), /yourself/);
-  const unknownCode = owner.code === 'momo-000' ? 'momo-001' : 'momo-000';
+  const unknownCode = owner.code === '000' ? '001' : '000';
   await assert.rejects(f.registry.registerReferral({ ...referredIdentity, referralCode: unknownCode }), /not found/);
-  for (const referralCode of ['momo-23', 'momo-2311', 'momo-abc', 'MOMO-123456789A']) {
+  for (const referralCode of ['23', '2311', 'abc', '123456789']) {
     assert.throws(() => f.registry.registerReferral({ ...referredIdentity, referralCode }), /valid referral/);
   }
   assert.equal(Object.values(f.registry.state.devices).some(device => device.phone === referredIdentity.phone), false);
@@ -100,11 +100,11 @@ test('three-digit referral codes stay unique and handle the full code space with
   const f = registryFixture(context);
   f.registry.state.referrals.users = Object.fromEntries(Array.from({ length: 999 }, (_, index) => [
     `0${String(index).padStart(9, '0')}`,
-    { code: `momo-${String(index).padStart(3, '0')}`, firstPaidAt: null, referredBy: null, rewardedAt: null }
+    { code: String(index).padStart(3, '0'), firstPaidAt: null, referredBy: null, rewardedAt: null }
   ]));
   const last = await f.registry.registerReferral(identity);
-  assert.equal(last.code, 'momo-999');
-  assert.equal(new AdminRegistry(f.config).state.referrals.users[identity.phone].code, 'momo-999');
+  assert.equal(last.code, '999');
+  assert.equal(new AdminRegistry(f.config).state.referrals.users[identity.phone].code, '999');
   await assert.rejects(f.registry.registerReferral(referredIdentity), error => error.status === 503);
   await f.registry.recordPayment(referredIdentity, paidAccess(f, referredIdentity.phone));
   assert.equal(f.registry.dashboard().users.find(user => user.phone === referredIdentity.phone).premium, 'ACTIVE');
@@ -116,7 +116,7 @@ test('old long referral codes are shortened without changing attribution or rewa
   const original = f.registry.state.referrals.users[identity.phone];
   original.code = 'MOMO-123456789A';
   const changed = await f.registry.registerReferral(identity);
-  assert.match(changed.code, /^momo-[0-9]{3}$/);
+  assert.match(changed.code, /^[0-9]{3}$/);
   assert.equal(f.registry.state.referrals.users[identity.phone].firstPaidAt, original.firstPaidAt);
   await f.registry.registerReferral({ ...referredIdentity, referralCode: changed.code });
   await f.registry.recordPayment(referredIdentity, paidAccess(f, referredIdentity.phone));
@@ -197,11 +197,11 @@ test('agent email is validated, saved across restarts and updated by activity re
 
 test('verified payments accumulate once per installation and heartbeat cannot grant server access', async context => {
   const f = registryFixture(context);
-  const access = { phone: identity.phone, expiresAt: f.config.clock() + MONTH, paymentReference: 'MAM-' + '1'.repeat(36) };
+  const access = { phone: identity.phone, expiresAt: f.config.clock() + MONTH, paymentReference: 'EA-' + '1'.repeat(36) };
   await f.registry.recordPayment(identity, access);
   await Promise.all([f.registry.recordPayment(identity, access), f.registry.recordPayment(identity, access)]);
   assert.equal(f.registry.dashboard().users[0].expiresAt, access.expiresAt);
-  const renewed = { ...access, paymentReference: 'MAM-' + '2'.repeat(36) };
+  const renewed = { ...access, paymentReference: 'EA-' + '2'.repeat(36) };
   await f.registry.recordPayment(identity, renewed);
   assert.equal(f.registry.dashboard().users[0].expiresAt, access.expiresAt + MONTH);
   assert.equal(f.registry.dashboard().users[0].premiumSource, 'PAYMENT_VERIFIED');
@@ -211,6 +211,36 @@ test('verified payments accumulate once per installation and heartbeat cannot gr
   assert.equal(f.registry.state.devices[Object.keys(f.registry.state.devices)[0]].expiresAt, access.expiresAt + MONTH);
   f.advance(2 * MONTH);
   assert.equal(new AdminRegistry(f.config).dashboard().totals.premium, 0);
+});
+
+test('MTN claims bind to one installation, reject duplicate carrier IDs, and activate only after admin approval', async context => {
+  const f = registryFixture(context);
+  const start = await f.registry.startManualPayment(identity);
+  assert.equal(start.pricePesewas, 550);
+  assert.equal(start.recipient, '0541021978');
+  assert.equal((await f.registry.manualPaymentStatus({ ...identity, claimToken: start.claimToken })).status, 'started');
+  assert.throws(() => f.registry.submitManualPayment({ ...identity, claimToken: start.claimToken, transactionId: 'not-a-number' }), error => error.status === 400);
+  await f.registry.setPrice({ pricePesewas: 725 });
+  assert.equal((await f.registry.submitManualPayment({ ...identity, claimToken: start.claimToken, transactionId: '90671672776' })).status, 'pending_review');
+  assert.equal((await f.registry.submitManualPayment({ ...identity, claimToken: start.claimToken, transactionId: '90671672776' })).status, 'pending_review');
+  assert.throws(() => f.registry.manualPaymentStatus({ ...identity, phone: '0201234567', claimToken: start.claimToken }), error => error.status === 404);
+
+  assert.equal(f.registry.manualPaymentStatus({ ...identity, claimToken: start.claimToken }).status, 'pending_review');
+  assert.equal(f.registry.dashboard().users.length, 0);
+  assert.equal(f.registry.pendingManualPayments().length, 1);
+  await f.registry.reviewManualPayment({ claimId: f.registry.pendingManualPayments()[0].claimId, decision: 'approve' });
+  const approved = f.registry.manualPaymentStatus({ ...identity, claimToken: start.claimToken });
+  assert.equal(approved.status, 'approved');
+  assert.equal(approved.access.pricePesewas, 550);
+  assert.equal(approved.access.expiresAt - approved.access.serverNow, MONTH);
+  assert.equal(approved.access.periodDays, 30);
+  assert.equal(f.registry.dashboard().users[0].premiumSource, 'PAYMENT_VERIFIED');
+  assert.equal(f.registry.pendingManualPayments().length, 0);
+  assert.ok(!readFileSync(f.config.file, 'utf8').includes(identity.deviceId));
+
+  const duplicate = await f.registry.startManualPayment({ ...identity, deviceId: 'b'.repeat(64) });
+  await assert.rejects(f.registry.submitManualPayment({ ...identity, deviceId: 'b'.repeat(64), claimToken: duplicate.claimToken, transactionId: '90671672776' }), error => error.status === 409);
+  assert.equal(f.registry.dashboard().totals.premium, 1);
 });
 
 test('HTTP admin requires a server session and pricing changes preserve pending checkouts', async context => {
@@ -230,12 +260,28 @@ test('HTTP admin requires a server session and pricing changes preserve pending 
   const call = (path, body, token) => fetch(base + path, { method: body ? 'POST' : 'GET', headers: { Origin: 'https://localhost', 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   assert.equal((await call('/admin/dashboard')).status, 401);
   assert.equal((await call('/admin/price', { pricePesewas: 1, role: 'admin' })).status, 401);
+  assert.equal((await call('/admin/manual-payments/review', { claimId: '0'.repeat(32), decision: 'approve' })).status, 401);
   const session = await (await call('/admin/login', { phone, password })).json();
+  const manualIdentity = { phone: '0245550101', deviceId: 'd'.repeat(64) };
+  const claim = await (await call('/purchase/manual/start', manualIdentity)).json();
+  assert.equal(claim.pricePesewas, 550);
+  assert.equal(claim.recipient, '0541021978');
+  const submitted = await call('/purchase/manual/submit', { ...manualIdentity, claimToken: claim.claimToken, transactionId: '99671672776' });
+  assert.equal(submitted.status, 200);
+  assert.equal((await submitted.json()).status, 'pending_review');
+  const claimDashboard = await (await call('/admin/dashboard', undefined, session.token)).json();
+  assert.equal(claimDashboard.pendingManualPayments.length, 1);
+  const review = await (await call('/purchase/manual/status', { ...manualIdentity, claimToken: claim.claimToken })).json();
+  assert.equal(review.status, 'pending_review');
+  const approvedReview = await call('/admin/manual-payments/review', { claimId: claimDashboard.pendingManualPayments[0].claimId, decision: 'approve' }, session.token);
+  assert.equal(approvedReview.status, 200);
+  assert.equal((await (await call('/purchase/manual/status', { ...manualIdentity, claimToken: claim.claimToken })).json()).status, 'approved');
   const referrer = { phone: '0551234567', deviceId: 'e'.repeat(64) };
+  const referred = identity;
   const referral = await (await call('/referrals/register', referrer)).json();
-  assert.match(referral.code, /^momo-[0-9]{3}$/);
-  assert.equal((await call('/referrals/register', { ...identity, referralCode: referral.code })).status, 200);
-  assert.equal((await (await call('/referrals/rewards', identity)).json()).bonuses.length, 0);
+  assert.match(referral.code, /^[0-9]{3}$/);
+  assert.equal((await call('/referrals/register', { ...referred, referralCode: referral.code })).status, 200);
+  assert.equal((await (await call('/referrals/rewards', referred)).json()).bonuses.length, 0);
   assert.equal((await call('/app/heartbeat', { ...identity, email: 'bad' })).status, 400);
   assert.equal((await call('/app/heartbeat', { ...identity, email: 'agent@example.com' })).status, 200);
   const old = await (await call('/purchase/start', identity)).json();
@@ -256,7 +302,7 @@ test('HTTP admin requires a server session and pricing changes preserve pending 
   assert.equal((await (await call('/purchase/verify', options)).json()).paid, true);
   assert.equal((await (await call('/purchase/verify', options)).json()).paid, true);
   const dashboard = await (await call('/admin/dashboard', undefined, session.token)).json();
-  assert.equal(dashboard.totals.premium, 1);
+  assert.equal(dashboard.totals.premium, 2);
   const paidUser = dashboard.users.find(user => user.phone === identity.phone);
   assert.equal(paidUser.email, 'agent@example.com');
   assert.equal(paidUser.expiresAt, f.config.clock() + MONTH);

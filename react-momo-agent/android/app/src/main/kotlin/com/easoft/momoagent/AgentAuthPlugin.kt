@@ -202,6 +202,35 @@ class AgentAuthPlugin : Plugin() {
             }
         }
     }
+    @PluginMethod fun confirmManualPremiumPurchase(call: PluginCall) {
+        worker.execute {
+            try {
+                AgentAuthSession.requireUnlocked()
+                val phone = call.getString("phone") ?: ""
+                require(credentials.getString("phone", "") == phone) { "Use this phone's sign-in number" }
+                val claimToken = call.getString("claimToken") ?: ""
+                require(Regex("[A-Za-z0-9_-]{43}").matches(claimToken)) { "Invalid payment claim" }
+                val result = paymentRequest(call.getString("server") ?: "", "/purchase/manual/status",
+                    JSONObject().put("phone", phone).put("deviceId", installationDeviceId()).put("claimToken", claimToken))
+                val status = result.getString("status")
+                require(status in setOf("started", "pending_review", "approved", "rejected", "expired")) { "Invalid payment review status" }
+                if (status == "approved") {
+                    val access = result.getJSONObject("access")
+                    require(access.getString("phone") == phone && access.getBoolean("active") &&
+                        access.getString("plan") == "PREMIUM" && access.getString("currency") == "GHS" &&
+                        access.getInt("periodDays") == 30 && access.getInt("pricePesewas") > 0 &&
+                        Regex("EA-[a-f0-9]{36}").matches(access.getString("paymentReference"))) {
+                        "Approved access does not match this installation"
+                    }
+                    val saved = PremiumDatabase(context).use { it.applyPayment(phone, access) }
+                    result.put("access", saved)
+                }
+                call.resolve(JSObject(result.toString()))
+            } catch (e: Exception) {
+                call.reject(paymentFailure(e, "Could not check payment review status"), if (e is PaymentRequestException) e.status.toString() else "502", e)
+            }
+        }
+    }
     @PluginMethod fun syncReferralRewards(call: PluginCall) {
         worker.execute {
             try {

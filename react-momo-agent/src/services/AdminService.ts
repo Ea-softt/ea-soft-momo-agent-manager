@@ -9,6 +9,10 @@ export interface AdminUser {
 export interface AdminDashboardData {
   pricePesewas: number; serverNow: number; activityWindowHours: number;
   totals: { users: number; active: number; premium: number }; users: AdminUser[];
+  pendingManualPayments: AdminManualPayment[];
+}
+export interface AdminManualPayment {
+  claimId: string; phone: string; amountPesewas: number; recipient: string; transactionId: string; submittedAt: number;
 }
 export interface AppServerConfig { pricePesewas: number; reportingEnabled: boolean; adminEnabled: boolean; referralsEnabled?: boolean }
 export class AdminApiError extends Error {
@@ -30,5 +34,7 @@ export const AdminService = {
   signIn: (phone: string, password: string) => appRequest<AdminSession>('/admin/login', { phone, password }),
   dashboard: (token: string) => appRequest<AdminDashboardData>('/admin/dashboard', undefined, token),
   setPrice: (token: string, pricePesewas: number) => appRequest<{ pricePesewas: number }>('/admin/price', { pricePesewas }, token),
+  reviewManualPayment: (token: string, claimId: string, decision: 'approve' | 'reject') =>
+    appRequest<{ status: string }>('/admin/manual-payments/review', { claimId, decision }, token),
   config: () => appRequest<AppServerConfig>('/app/config')
 };

@@ -13,7 +13,7 @@ class PremiumCheckoutSessionTest {
     }
     @Test fun legacyReceiptIdentityIsStableAndDistinctForDuplicateProtection() {
         val reference = PremiumCheckoutSession.legacyReference("a".repeat(43))
-        assertTrue(Regex("MAM-[a-f0-9]{36}").matches(reference))
+        assertTrue(Regex("EA-[a-f0-9]{36}").matches(reference))
         assertEquals(reference, PremiumCheckoutSession.legacyReference("a".repeat(43)))
         assertNotEquals(reference, PremiumCheckoutSession.legacyReference("b".repeat(43)))
     }

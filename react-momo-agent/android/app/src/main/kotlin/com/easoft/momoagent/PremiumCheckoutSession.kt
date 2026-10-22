@@ -12,7 +12,7 @@ object PremiumCheckoutSession {
         require(isLegacy(token)) { "Invalid payment session" }
         val digest = MessageDigest.getInstance("SHA-256").digest("MoMoLegacyCheckout:v1:$token".toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 255) }
-        return "MAM-${digest.take(36)}"
+        return "EA-${digest.take(36)}"
     }
     fun legacyExpiry(serverNow: Long): Long {
         require(serverNow > 0) { "Invalid payment time" }

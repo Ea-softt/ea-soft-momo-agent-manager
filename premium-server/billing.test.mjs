@@ -101,14 +101,14 @@ test('a hosted page payment cannot unlock another checkout, installation, or mis
   payment.amount = 1;
   await assert.rejects(f.gateway.verifyPurchase(options), error => error.status === 422);
   payment.amount = 550;
-  payment.metadata.order_reference = 'MAM-' + 'b'.repeat(36);
+  payment.metadata.order_reference = 'EA-' + 'b'.repeat(36);
   await assert.rejects(f.gateway.verifyPurchase(options), error => error.status === 422);
 });
 
 test('checkout collects email on Paystack and exposes no account, password, or receipt records', async () => {
   const f = fixture();
   const checkout = await f.gateway.startPurchase(identity, callback);
-  assert.ok(checkout.url.startsWith('https://paystack.com/pay/mam-'));
+  assert.ok(checkout.url.startsWith('https://paystack.com/pay/ea-'));
   assert.match(checkout.purchaseToken, /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);
   assert.equal('access' in checkout, false);
   assert.equal('token' in checkout, false);
@@ -124,7 +124,7 @@ test('checkout collects email on Paystack and exposes no account, password, or r
   assert.equal(result.paid, true); assert.equal(result.access.expiresAt - result.access.serverNow, MONTH);
   assert.equal(result.access.phone, identity.phone);
   assert.equal('customer' in result, false);
-  assert.match(result.access.paymentReference, /^MAM-[a-f0-9]{36}$/);
+  assert.match(result.access.paymentReference, /^EA-[a-f0-9]{36}$/);
   assert.ok(f.calls.some(call => call.path.startsWith('/transaction/verify/')));
 });
 
@@ -268,6 +268,7 @@ test('HTTP gateway writes no files, blocks old account routes, and verifies Pays
     assert.equal((await call('/access')).status, 410);
     assert.equal((await call('/auth/register', identity)).status, 410);
     assert.equal((await call('/payments/verify', {})).status, 410);
+    assert.equal((await call('/purchase/manual/start', identity)).status, 503);
     assert.equal((await call('/purchase/start', identity, 'https://untrusted.example')).status, 403);
     assert.equal((await call('/purchase/start', null)).status, 400);
     const start = await call('/purchase/start', identity);

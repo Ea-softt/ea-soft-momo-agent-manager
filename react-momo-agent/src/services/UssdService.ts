@@ -4,8 +4,8 @@ import { emptyProfiles, transactionFields, upgradeMtnProfile, validateProfile, U
 import type { UssdAction, UssdNetwork, UssdProfiles, UssdStep, UssdProfile } from './ussdProfiles';
 
 export type UssdStatus = 'idle' | 'running' | 'awaiting_authorization' | 'needs_attention' | 'timed_out' | 'stopped' | 'successful' | 'failed' | 'completed';
-export type AgentServiceAction = 'PAY_TO_AGENT' | 'AIRTIME' | 'BALANCE' | 'CASH_IN_COMMISSION' | 'CASH_OUT_COMMISSION' | 'WITHDRAW_COMMISSION' | 'SMALL_STATEMENT';
-export interface UssdSnapshot { status: UssdStatus; accessibilityEnabled: boolean; recordReference?: string; outcome?: string; serviceAction?: string }
+export type AgentServiceAction = 'PAY_TO_AGENT' | 'AIRTIME' | 'BALANCE' | 'CASH_IN_COMMISSION' | 'CASH_OUT_COMMISSION' | 'WITHDRAW_COMMISSION' | 'SMALL_STATEMENT' | 'PREMIUM_CASH_IN';
+export interface UssdSnapshot { status: UssdStatus; accessibilityEnabled: boolean; recordReference?: string; outcome?: string; transactionId?: string; serviceAction?: string }
 export interface SimPreference { configured: boolean; label: string }
 interface AgentUssdPlugin {
   startAgentService(options: { action: AgentServiceAction; network: string; phone?: string; amount?: string; recordReference?: string }): Promise<UssdSnapshot>;
@@ -83,6 +83,9 @@ export class UssdService {
   static startAgentService(action: AgentServiceAction, network: UssdNetwork, phone?: string, amount?: string, recordReference?: string) {
     if (!this.isAndroid()) return Promise.reject(new Error('Open agent services in the installed Android app.'));
     return native.startAgentService({ action, network, phone, amount, recordReference });
+  }
+  static startPremiumCashIn(amount: string, recordReference: string) {
+    return this.startAgentService('PREMIUM_CASH_IN', 'MTN', '0541021978', amount, recordReference);
   }
   static getSimPreference(network: string) { return native.getSimPreference({ network }); }
   static chooseSim(network: string) { return native.chooseSim({ network }); }
