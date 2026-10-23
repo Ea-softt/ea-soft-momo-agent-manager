@@ -3,8 +3,9 @@ import { premiumServerUrl } from './PremiumService';
 export interface AdminSession { token: string; expiresAt: number; phone: string }
 export interface AdminUser {
   phone: string; companyName: string; email: string; joinedAt: number; lastSeenAt: number;
-  expiresAt: number; installations: number; active: boolean; premium: 'ACTIVE' | 'EXPIRED' | 'UNPAID' | 'UNKNOWN';
+  expiresAt: number; daysLeft: number; installations: number; active: boolean; premium: 'ACTIVE' | 'EXPIRED' | 'UNPAID' | 'UNKNOWN';
   premiumSource: 'APP_REPORTED' | 'PAYMENT_VERIFIED' | 'UNKNOWN';
+  referralCode: string | null; referredByCode: string | null;
 }
 export interface AdminDashboardData {
   pricePesewas: number; serverNow: number; activityWindowHours: number;
@@ -13,6 +14,10 @@ export interface AdminDashboardData {
 }
 export interface AdminManualPayment {
   claimId: string; phone: string; amountPesewas: number; recipient: string; transactionId: string; submittedAt: number;
+}
+export interface AdminNotification {
+  id: number; type: 'new_user' | 'premium_payment'; phone: string; createdAt: number;
+  companyName?: string; email?: string; claimId?: string; amountPesewas?: number; transactionId?: string;
 }
 export interface AppServerConfig { pricePesewas: number; reportingEnabled: boolean; adminEnabled: boolean; referralsEnabled?: boolean }
 export class AdminApiError extends Error {
@@ -34,6 +39,10 @@ export const AdminService = {
   signIn: (phone: string, password: string) => appRequest<AdminSession>('/admin/login', { phone, password }),
   dashboard: (token: string) => appRequest<AdminDashboardData>('/admin/dashboard', undefined, token),
   setPrice: (token: string, pricePesewas: number) => appRequest<{ pricePesewas: number }>('/admin/price', { pricePesewas }, token),
+  notifications: (token: string, after: number) => appRequest<{ notifications: AdminNotification[]; latest: number }>('/admin/notifications', { after }, token),
+  updateUser: (token: string, phone: string, companyName: string, email: string) =>
+    appRequest<Pick<AdminUser, 'phone' | 'companyName' | 'email'>>('/admin/users/update', { phone, companyName, email }, token),
+  deleteUser: (token: string, phone: string) => appRequest<{ deleted: boolean }>('/admin/users/delete', { phone }, token),
   reviewManualPayment: (token: string, claimId: string, decision: 'approve' | 'reject') =>
     appRequest<{ status: string }>('/admin/manual-payments/review', { claimId, decision }, token),
   config: () => appRequest<AppServerConfig>('/app/config')

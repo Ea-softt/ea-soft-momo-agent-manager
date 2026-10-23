@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { AdminService, AdminApiError, type AdminSession, type AdminDashboardData } from '../services/AdminService';
 import { pesewasToGhc, ghcInputToPesewas } from '../utils/currency';
+
+interface AdminNotificationNative { show(options: { title: string; body: string }): Promise<void> }
+const nativeNotifications = registerPlugin<AdminNotificationNative>('AgentAdminNotifications');
 
 export function AdminDashboard({ session, onSignOut }: { session: AdminSession; onSignOut: () => void }) {
   const [data, setData] = useState<AdminDashboardData | null>(null);
@@ -10,6 +14,8 @@ export function AdminDashboard({ session, onSignOut }: { session: AdminSession; 
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [reviewMessage, setReviewMessage] = useState('');
+  const [editing, setEditing] = useState<{ phone: string; companyName: string; email: string } | null>(null);
+  const notificationCursor = useRef<number | null>(null);
   const handleError = (cause: unknown) => {
     if (cause instanceof AdminApiError && cause.status === 401) { onSignOut(); return; }
     setError(cause instanceof Error ? cause.message : 'Could not load admin data.');
@@ -26,7 +32,33 @@ export function AdminDashboard({ session, onSignOut }: { session: AdminSession; 
     const timer = window.setInterval(() => void refresh(), 60_000);
     return () => { mounted = false; window.clearInterval(timer); };
   }, [session.token]);
-  const users = data?.users.filter(user => `${user.phone} ${user.companyName} ${user.email || ''}`.toLowerCase().includes(search.toLowerCase())) || [];
+  useEffect(() => {
+    let mounted = true;
+    const check = async () => {
+      try {
+        const result = await AdminService.notifications(session.token, notificationCursor.current ?? 0);
+        if (!mounted) return;
+        if (notificationCursor.current !== null) {
+          for (const notification of result.notifications) {
+            const title = notification.type === 'premium_payment' ? 'Premium payment awaiting approval' : 'New user registered';
+            const body = notification.type === 'premium_payment'
+              ? `${notification.phone}: transaction ID ${notification.transactionId}`
+              : `${notification.phone}${notification.companyName ? `: ${notification.companyName}` : ''}`;
+            if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+              void nativeNotifications.show({ title, body }).catch(() => setReviewMessage('Allow Android notifications to receive admin alerts.'));
+            } else if (Notification.permission === 'granted') new Notification(title, { body });
+            setReviewMessage(`${title}: ${body}`);
+          }
+        }
+        notificationCursor.current = result.latest;
+      } catch (cause) { if (mounted) handleError(cause); }
+    };
+    if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
+    void check();
+    const timer = window.setInterval(() => void check(), 30_000);
+    return () => { mounted = false; window.clearInterval(timer); };
+  }, [session.token]);
+  const users = data?.users.filter(user => `${user.phone} ${user.companyName} ${user.email || ''} ${user.referralCode || ''} ${user.referredByCode || ''}`.toLowerCase().includes(search.toLowerCase())) || [];
   return <main className="app-shell admin-dashboard">
     <header className="agent-service-heading"><div><h1>Admin</h1><p className="account-hint">Signed in as {session.phone}</p></div>
       <button type="button" className="account-secondary" onClick={onSignOut}>Sign out</button></header>
@@ -81,11 +113,27 @@ export function AdminDashboard({ session, onSignOut }: { session: AdminSession; 
       </section>
       <section className="account-card">
         <h2>Users</h2><p className="account-hint">Active means seen in the last 24 hours. Premium shows the latest app report or verified payment, as labelled. Offline updates appear after reconnection. Counts cover apps connected to this server.</p>
-        <label className="admin-search" htmlFor="admin-search">Search users<input id="admin-search" type="search" placeholder="Phone, company or email" value={search} onChange={event => setSearch(event.target.value)} /></label>
-        <div className="admin-table-scroll"><table className="admin-users-table"><thead><tr><th>User</th><th>Email</th><th>Premium</th><th>Expires (UTC)</th><th>Activity</th><th>Last seen (UTC)</th><th>Installations</th></tr></thead><tbody>
-          {users.map(user => <tr key={user.phone}><td><strong>{user.phone}</strong><br />{user.companyName || '—'}</td><td>{user.email || '—'}</td><td>{user.premium === 'ACTIVE' ? 'Valid' : user.premium === 'EXPIRED' ? 'Expired' : user.premium === 'UNKNOWN' ? 'Unknown' : 'Unpaid'}<br /><small>{user.premiumSource === 'APP_REPORTED' ? 'App reported' : user.premiumSource === 'PAYMENT_VERIFIED' ? 'Payment verified' : 'Awaiting status'}</small></td><td>{user.expiresAt ? new Date(user.expiresAt).toLocaleDateString(undefined, { timeZone: 'UTC' }) : '—'}</td><td>{user.active ? 'Active' : 'Inactive'}</td><td>{new Date(user.lastSeenAt).toLocaleString(undefined, { timeZone: 'UTC' })}</td><td>{user.installations}</td></tr>)}
+        <label className="admin-search" htmlFor="admin-search">Search users<input id="admin-search" type="search" placeholder="Phone, company, email or referral code" value={search} onChange={event => setSearch(event.target.value)} /></label>
+        <div className="admin-table-scroll"><table className="admin-users-table"><thead><tr><th>User</th><th>Email</th><th>Referral code</th><th>Referred by code</th><th>Premium</th><th>Days left</th><th>Expires (UTC)</th><th>Activity</th><th>Last seen (UTC)</th><th>Installations</th><th>Actions</th></tr></thead><tbody>
+          {users.map(user => <tr key={user.phone}><td><strong>{user.phone}</strong><br />{user.companyName || '—'}</td><td>{user.email || '—'}</td><td>{user.referralCode || '—'}</td><td>{user.referredByCode || '—'}</td><td>{user.premium === 'ACTIVE' ? 'Valid' : user.premium === 'EXPIRED' ? 'Expired' : user.premium === 'UNKNOWN' ? 'Unknown' : 'Unpaid'}<br /><small>{user.premiumSource === 'APP_REPORTED' ? 'App reported' : user.premiumSource === 'PAYMENT_VERIFIED' ? 'Payment verified' : 'Awaiting status'}</small></td><td>{user.daysLeft}</td><td>{user.expiresAt ? new Date(user.expiresAt).toLocaleDateString(undefined, { timeZone: 'UTC' }) : '—'}</td><td>{user.active ? 'Active' : 'Inactive'}</td><td>{new Date(user.lastSeenAt).toLocaleString(undefined, { timeZone: 'UTC' })}</td><td>{user.installations}</td><td><button type="button" className="account-secondary" disabled={busy} onClick={() => setEditing({ phone: user.phone, companyName: user.companyName, email: user.email })}>Edit</button>{' '}<button type="button" className="account-secondary" disabled={busy} onClick={async () => {
+            if (!window.confirm(`Permanently delete ${user.phone}, including all Premium, payment and referral records? This cannot be undone.`)) return;
+            setBusy(true); setError('');
+            try { await AdminService.deleteUser(session.token, user.phone); setData(await AdminService.dashboard(session.token)); setReviewMessage(`Deleted ${user.phone} and all related records.`); }
+            catch (cause) { handleError(cause); } finally { setBusy(false); }
+          }}>Delete</button></td></tr>)}
         </tbody></table></div>
         {!users.length && <p className="account-hint">{search ? 'No matching users.' : 'Users will appear after they sign in with the updated app and connect.'}</p>}
+        {editing && <form className="account-form" onSubmit={async event => {
+          event.preventDefault(); if (busy) return;
+          setBusy(true); setError('');
+          try { await AdminService.updateUser(session.token, editing.phone, editing.companyName, editing.email); setData(await AdminService.dashboard(session.token)); setEditing(null); setReviewMessage(`Updated ${editing.phone}.`); }
+          catch (cause) { handleError(cause); } finally { setBusy(false); }
+        }}><h3>Edit {editing.phone}</h3>
+          <label>Company name<input value={editing.companyName} maxLength={250} disabled={busy} onChange={event => setEditing({ ...editing, companyName: event.target.value })} /></label>
+          <label>Email<input type="email" value={editing.email} maxLength={250} disabled={busy} onChange={event => setEditing({ ...editing, email: event.target.value })} /></label>
+          <button type="submit" className="account-primary" disabled={busy}>Save user</button>
+          <button type="button" className="account-secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
+        </form>}
       </section>
     </>}
   </main>;

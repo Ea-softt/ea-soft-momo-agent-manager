@@ -209,6 +209,15 @@ export function PremiumGate({ phone, children }: {
       }
     });
   }, [phone, pending]);
+  useEffect(() => {
+    const offline = () => {
+      if (pending?.kind === 'mtn' && !pending.submitted)
+        setPaymentMessage('Internet is off. Your MTN payment is not lost: reconnect, enter the transaction ID, and send it for admin approval.');
+    };
+    window.addEventListener('offline', offline);
+    if (!navigator.onLine) offline();
+    return () => window.removeEventListener('offline', offline);
+  }, [pending]);
   const submitTransactionId = async () => {
     if (busy || pending?.kind !== 'mtn' || pending.submitted) return;
     const value = transactionId.trim();

@@ -298,7 +298,17 @@ export class AdminRegistry {
       user.installations++;
       grouped.set(device.phone, user);
     }
-    const users = [...grouped.values()].map(user => ({ ...user, daysLeft: user.expiresAt > now ? Math.ceil((user.expiresAt - now) / DAY) : 0, active: user.lastSeenAt > now - DAY, premium: user.premiumSource === 'UNKNOWN' ? 'UNKNOWN' : user.expiresAt > now ? 'ACTIVE' : user.expiresAt ? 'EXPIRED' : 'UNPAID' })).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+    const users = [...grouped.values()].map(user => {
+      const referral = this.state.referrals.users[user.phone];
+      return {
+        ...user,
+        referralCode: referral?.code ?? null,
+        referredByCode: referral?.referredBy ? this.state.referrals.users[referral.referredBy]?.code ?? null : null,
+        daysLeft: user.expiresAt > now ? Math.ceil((user.expiresAt - now) / DAY) : 0,
+        active: user.lastSeenAt > now - DAY,
+        premium: user.premiumSource === 'UNKNOWN' ? 'UNKNOWN' : user.expiresAt > now ? 'ACTIVE' : user.expiresAt ? 'EXPIRED' : 'UNPAID'
+      };
+    }).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
     return { pricePesewas: this.state.pricePesewas, serverNow: now, activityWindowHours: 24,
       totals: { users: users.length, active: users.filter(user => user.active).length, premium: users.filter(user => user.premium === 'ACTIVE').length },
       users, pendingManualPayments: this.pendingManualPayments() };

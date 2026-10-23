@@ -45,6 +45,11 @@ test('first verified Premium payment awards both parties three days once, includ
   const recruit = await f.registry.registerReferral({ ...referredIdentity, referralCode: owner.code.toUpperCase() });
   assert.equal(recruit.referredByCode, owner.code);
   assert.equal(recruit.awaitingFirstPayment, true);
+  const dashboard = f.registry.dashboard();
+  assert.equal(dashboard.users.find(user => user.phone === identity.phone).referralCode, owner.code);
+  assert.equal(dashboard.users.find(user => user.phone === identity.phone).referredByCode, null);
+  assert.equal(dashboard.users.find(user => user.phone === referredIdentity.phone).referralCode, recruit.code);
+  assert.equal(dashboard.users.find(user => user.phone === referredIdentity.phone).referredByCode, owner.code);
   assert.equal(f.registry.referralRewards(identity).bonuses.length, 0);
   assert.equal(f.registry.referralRewards(referredIdentity).bonuses.length, 0);
   const access = paidAccess(f, referredIdentity.phone);
