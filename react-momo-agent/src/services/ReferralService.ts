@@ -20,6 +20,7 @@ export const ReferralService = {
     const raw = localStorage.getItem(signupKey(phone));
     return raw ? JSON.parse(raw).code : null;
   },
+  discardPending(phone: string) { localStorage.removeItem(signupKey(phone)); },
   cached(phone: string): ReferralStatus | null {
     try {
       const status = JSON.parse(localStorage.getItem(statusKey(phone)) || 'null');

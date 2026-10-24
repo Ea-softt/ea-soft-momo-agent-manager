@@ -271,9 +271,21 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     setActiveAction(null);
   };
 
-  const startCashTransaction = (action: CashTransactionType) => {
+  const startCashTransaction = async (action: CashTransactionType) => {
     if (startingRef.current || checkingRef.current || savingRef.current || pendingConfirmation) return;
     if (action === 'CASH_OUT' && !premiumActive) return;
+    if (UssdService.isAndroid()) {
+      checkingRef.current = true; setStartingUssd(true);
+      try {
+        const readiness = await UssdService.getStatus();
+        if (!readiness.accessibilityEnabled) {
+          await UssdService.openSettings();
+          showToast('Enable MoMo Agent Manager USSD assistance once, then return and tap again.');
+          return;
+        }
+      } catch { /* Fall through; the transaction flow reports its own errors. */ }
+      finally { checkingRef.current = false; setStartingUssd(false); }
+    }
     if (!/^0[0-9]{9}$/.test(phoneInput) || ghcInputToPesewas(amountInput) <= 0 ||
         !UssdService.isAndroid() || UssdService.configurationError(providerInput, action)) {
       setActiveAction(action);

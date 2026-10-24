@@ -153,9 +153,10 @@ export function PremiumGate({ phone, children }: {
               const rewarded = await PremiumService.syncReferralRewards(phone);
               if (alive && rewarded) { accessRevision.current++; await apply(rewarded); }
             }
-          } catch {
+          } catch (cause) {
+            if (cause instanceof Error && /referral code was not found/i.test(cause.message)) ReferralService.discardPending(phone);
             // Do not register a new user's device as an existing user before their code is accepted.
-            if (ReferralService.pendingCode(phone) !== null) return;
+            else if (ReferralService.pendingCode(phone) !== null) return;
           }
         }
         if (!config.referralsEnabled && ReferralService.pendingCode(phone)) return;
@@ -251,7 +252,16 @@ export function PremiumGate({ phone, children }: {
       }
       let purchase = pending;
       if (!purchase) {
-        await ReferralService.beforePurchase(phone);
+        if (UssdService.isAndroid()) {
+          const readiness = await UssdService.getStatus();
+          if (!readiness.accessibilityEnabled) {
+            await UssdService.openSettings();
+            setPaymentMessage('Enable MoMo Agent Manager USSD assistance, then return and tap Pay with MTN again.');
+            return;
+          }
+        }
+        try { await ReferralService.beforePurchase(phone); }
+        catch { ReferralService.discardPending(phone); }
         const started = await PremiumService.startManualPurchase(phone);
         purchase = { kind: 'mtn', ...started, recordReference: newRecordReference(), submitted: false };
         localStorage.setItem(pendingKey, JSON.stringify(purchase));
