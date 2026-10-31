@@ -11,9 +11,36 @@ class UssdAccessibilityService : AccessibilityService() {
     companion object {
         var connected = false
             private set
+        private var activeService: UssdAccessibilityService? = null
+
+        fun cancelCarrierPrompt(): Boolean = activeService?.cancelCarrierPrompt() == true
     }
 
-    override fun onServiceConnected() { connected = true; UssdSession.initialize(applicationContext) }
+    override fun onServiceConnected() {
+        connected = true
+        activeService = this
+        UssdSession.initialize(applicationContext)
+    }
+
+    private fun cancelCarrierPrompt(): Boolean {
+        val telecom = getSystemService(TelecomManager::class.java)
+        val allowed = listOfNotNull("com.android.phone", "com.android.server.telecom", telecom?.defaultDialerPackage).toSet()
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() !in allowed) return false
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        fun visit(node: AccessibilityNodeInfo) {
+            if (nodes.size >= 200) return
+            nodes.add(node)
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }
+        }
+        visit(root)
+        val cancel = nodes.firstOrNull {
+            it.isClickable && it.isEnabled && it.isVisibleToUser &&
+                it.text?.toString()?.trim()?.equals("cancel", ignoreCase = true) == true
+        }
+        if (cancel?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
+        return performGlobalAction(GLOBAL_ACTION_BACK)
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!UssdSession.observing) return
@@ -111,6 +138,7 @@ class UssdAccessibilityService : AccessibilityService() {
     override fun onInterrupt() { UssdSession.finish("stopped") }
     override fun onDestroy() {
         connected = false
+        if (activeService === this) activeService = null
         if (UssdSession.observing) UssdSession.finish("stopped")
         super.onDestroy()
     }

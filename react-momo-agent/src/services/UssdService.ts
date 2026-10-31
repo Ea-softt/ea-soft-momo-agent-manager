@@ -9,6 +9,7 @@ export interface UssdSnapshot { status: UssdStatus; accessibilityEnabled: boolea
 export interface SimPreference { configured: boolean; label: string }
 interface AgentUssdPlugin {
   startAgentService(options: { action: AgentServiceAction; network: string; phone?: string; amount?: string; recordReference?: string }): Promise<UssdSnapshot>;
+  cancelPremiumCashIn(): Promise<UssdSnapshot>;
   openAgentMenu(options: { code: string; network: string }): Promise<void>;
   start(options: { code: string; network: string; phone: string; amount: string; reference: string; recordReference: string; steps: UssdStep[] }): Promise<{ status: UssdStatus }>;
   getSimPreference(options: { network: string }): Promise<SimPreference>;
@@ -86,6 +87,10 @@ export class UssdService {
   }
   static startPremiumCashIn(amount: string, recordReference: string) {
     return this.startAgentService('PREMIUM_CASH_IN', 'MTN', '0541021978', amount, recordReference);
+  }
+  static cancelPremiumCashIn() {
+    if (!this.isAndroid()) return Promise.reject(new Error('Cancel the open MTN payment in the installed Android app.'));
+    return native.cancelPremiumCashIn();
   }
   static getSimPreference(network: string) { return native.getSimPreference({ network }); }
   static chooseSim(network: string) { return native.chooseSim({ network }); }

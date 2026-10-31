@@ -303,7 +303,8 @@ class AgentAuthPlugin : Plugin() {
     @PluginMethod fun signOut(call: PluginCall) {
         worker.execute {
         activity.runOnUiThread {
-            if (UssdSession.observing) { call.reject("Finish the current transaction before signing out"); return@runOnUiThread }
+            if (UssdSession.observing && !UssdSession.isPremiumPayment) { call.reject("Finish the current transaction before signing out"); return@runOnUiThread }
+            if (UssdSession.observing) UssdSession.finish("stopped")
             epoch++
             prompt?.cancelAuthentication()
             AgentAuthSession.lock()

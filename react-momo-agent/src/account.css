@@ -142,7 +142,9 @@
   gap: 8px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
   background: var(--selected-soft); color: var(--text); font-size: 13px;
 }
+.premium-banner-topline { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
 .premium-banner button { border: 1px solid var(--border); background: var(--surface); color: var(--heading); border-radius: 8px; padding: 8px; }
+.premium-banner .premium-signout { padding: 4px 7px; font-size: 12px; }
 .premium-reminder { background: #c62828; color: #fff; border-bottom: 2px solid #a51f1f; }
 .premium-content button:disabled { opacity: 0.45; cursor: not-allowed !important; }
 .premium-lock {

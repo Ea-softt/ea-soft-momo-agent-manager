@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.ComponentName
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
@@ -80,6 +82,27 @@ class UssdPlugin : Plugin() {
                     } catch (e: Exception) { call.reject(e.message ?: "Could not start agent service", e) }
                 }, { call.reject(it.message ?: "Could not select agent SIM", it) })
             } catch (e: Exception) { call.reject(e.message ?: "Could not start agent service", e) }
+        }
+    }
+    @PluginMethod
+    fun cancelPremiumCashIn(call: PluginCall) {
+        if (!AgentAuthSession.unlocked) { call.reject("Sign in before restarting the MTN payment"); return }
+        activity.runOnUiThread {
+            try {
+                AgentAuthSession.requireUnlocked()
+                require(UssdSession.isPremiumPayment) { "There is no Premium MTN payment to restart" }
+                UssdAccessibilityService.cancelCarrierPrompt()
+                Handler(Looper.getMainLooper()).postDelayed({
+                    try {
+                        val resultReference = UssdSession.snapshot().getString("recordReference") ?: ""
+                        if (resultReference.isNotEmpty()) UssdSession.acknowledge(resultReference)
+                        UssdSession.finish("stopped")
+                        call.resolve(UssdSession.snapshot().put("accessibilityEnabled", UssdAccessibilityService.connected))
+                    } catch (e: Exception) {
+                        call.reject(e.message ?: "Could not restart the MTN payment", e)
+                    }
+                }, 500)
+            } catch (e: Exception) { call.reject(e.message ?: "Could not cancel the MTN payment", e) }
         }
     }
     @PluginMethod

@@ -30,7 +30,7 @@ function newRecordReference() {
   const suffix = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
   return `EA-${date}-${suffix}`;
 }
-export function PremiumGate({ phone, children }: {
+export function PremiumGate({ phone, onSignOut, children }: {
   phone: string; onSignOut: () => Promise<void>; children: ReactNode;
 }) {
   const pendingKey = `momo_direct_purchase:${phone}`;
@@ -47,6 +47,7 @@ export function PremiumGate({ phone, children }: {
   const [paymentMessage, setPaymentMessage] = useState('');
   const [currentPrice, setCurrentPrice] = useState<number | null>(null);
   const [transactionId, setTransactionId] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
   const mounted = useRef(true);
   const inFlight = useRef(false);
   const checkedAt = useRef(0);
@@ -97,7 +98,7 @@ export function PremiumGate({ phone, children }: {
           return;
         }
         if (snapshot.outcome === 'SUCCESSFUL' && mounted.current)
-          setPaymentMessage('Payment completed. Enter the MTN transaction ID below and send it for admin approval.');
+          setPaymentMessage('Payment completed. Copy the MTN transaction ID from your receipt and paste it below for admin approval.');
         return;
       }
       const result = await PremiumService.verifyManualPurchase(phone, pending.claimToken);
@@ -250,16 +251,42 @@ export function PremiumGate({ phone, children }: {
         await PremiumService.openPurchase(pending.url);
         return;
       }
+      if (!UssdService.isAndroid()) throw new Error('Use the installed Android app for MTN payment.');
+      const readiness = await UssdService.getStatus();
+      if (!readiness.accessibilityEnabled) {
+        await UssdService.openSettings();
+        setPaymentMessage('Enable MoMo Agent Manager USSD assistance, then return and tap Pay with MTN again.');
+        return;
+      }
       let purchase = pending;
-      if (!purchase) {
-        if (UssdService.isAndroid()) {
-          const readiness = await UssdService.getStatus();
-          if (!readiness.accessibilityEnabled) {
-            await UssdService.openSettings();
-            setPaymentMessage('Enable MoMo Agent Manager USSD assistance, then return and tap Pay with MTN again.');
-            return;
-          }
+      let current = await UssdService.getStatus();
+      const activeStatuses = ['running', 'awaiting_authorization', 'needs_attention', 'timed_out'];
+      if (activeStatuses.includes(current.status)) {
+        if (current.serviceAction !== 'PREMIUM_CASH_IN') throw new Error('Finish the current transaction first.');
+        await UssdService.cancelPremiumCashIn();
+        if (purchase?.kind === 'mtn') {
+          purchase = { ...purchase, recordReference: newRecordReference() };
+          localStorage.setItem(pendingKey, JSON.stringify(purchase));
+          setPending(purchase);
         }
+      } else if (current.recordReference) {
+        if (pending?.kind === 'mtn' && current.recordReference === pending.recordReference &&
+            current.outcome === 'FAILED') {
+          await UssdService.acknowledgeResult(current.recordReference);
+          purchase = { ...pending, recordReference: newRecordReference() };
+          localStorage.setItem(pendingKey, JSON.stringify(purchase));
+          setPending(purchase);
+        } else if (pending?.kind === 'mtn' && current.recordReference === pending.recordReference &&
+            current.outcome === 'SUCCESSFUL') {
+          await UssdService.acknowledgeResult(current.recordReference);
+          purchase = { ...pending, recordReference: newRecordReference() };
+          localStorage.setItem(pendingKey, JSON.stringify(purchase));
+          setPending(purchase);
+        } else {
+          throw new Error('Save the previous carrier result before starting another transaction.');
+        }
+      }
+      if (!purchase) {
         try { await ReferralService.beforePurchase(phone); }
         catch { ReferralService.discardPending(phone); }
         const started = await PremiumService.startManualPurchase(phone);
@@ -268,14 +295,7 @@ export function PremiumGate({ phone, children }: {
         setPending(purchase);
       }
       if (purchase.kind !== 'mtn') return;
-      const current = await UssdService.getStatus();
-      if (current.serviceAction === 'PREMIUM_CASH_IN' &&
-          ['running', 'awaiting_authorization', 'needs_attention'].includes(current.status)) {
-        setPaymentMessage('MTN USSD is open. Complete the transfer and PIN prompt on your phone.');
-      } else {
-        await UssdService.startPremiumCashIn((purchase.pricePesewas / 100).toFixed(2), purchase.recordReference);
-        setPaymentMessage(`MTN USSD started for GHS ${(purchase.pricePesewas / 100).toFixed(2)} to ${purchase.recipient}. Enter your PIN and confirm the transfer manually.`);
-      }
+      await UssdService.startPremiumCashIn((purchase.pricePesewas / 100).toFixed(2), purchase.recordReference);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not start the MTN payment.'); }
     finally { setBusy(false); }
   };
@@ -285,7 +305,16 @@ export function PremiumGate({ phone, children }: {
   return <PremiumContext.Provider value={active}>
     <div className="premium-content">
       {(!active || remaining <= 5 * DAY) && <div className="premium-banner premium-reminder">
-        <span>{active ? `Premium: ${Math.ceil(remaining / DAY)} days left` : 'Premium: 0 days. Cash In (Deposit) is available.'}</span>
+        <div className="premium-banner-topline">
+          <span>{active ? `Premium: ${Math.ceil(remaining / DAY)} days left` : 'Premium: 0 days. Cash In (Deposit) is available.'}</span>
+          <button type="button" className="premium-signout" disabled={signingOut} onClick={async () => {
+            if (signingOut) return;
+            setSigningOut(true); setError('');
+            try { await onSignOut(); }
+            catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not sign out.'); }
+            finally { setSigningOut(false); }
+          }}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
+        </div>
         <button disabled={busy || (pending?.kind === 'mtn' && pending.submitted)} onClick={() => void pay()}>
           {busy ? 'Starting MTN…' : pending?.kind === 'mtn' && pending.submitted ? 'Awaiting admin approval' : pending?.kind === 'paystack' ? 'Continue previous Paystack payment' : `${active ? 'Renew with MTN' : 'Pay with MTN'} ${price}`}
         </button>
@@ -293,9 +322,9 @@ export function PremiumGate({ phone, children }: {
           event.preventDefault();
           void submitTransactionId();
         }}>
-          <label htmlFor="premium-transaction-id">MTN transaction ID
+          <label htmlFor="premium-transaction-id">Copy the MTN transaction ID from your receipt and paste it below
             <input id="premium-transaction-id" type="text" inputMode="numeric" autoComplete="off" maxLength={20}
-              disabled={busy} value={transactionId} placeholder="For example: 90671672776"
+              disabled={busy} value={transactionId} placeholder="Paste transaction ID here"
               onChange={event => setTransactionId(event.target.value.replace(/\D/g, ''))} />
           </label>
           <button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send for admin approval'}</button>
