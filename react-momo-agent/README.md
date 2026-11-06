@@ -108,6 +108,25 @@ Use `npm run cap:open:android` or `npm run cap:open:ios` to reopen a project wit
 rebuilding. Signed release APK/AAB files are produced in Android Studio. iOS
 archives and signing are managed in Xcode.
 
+### Android Play signing
+
+The Android release build reads signing credentials from the ignored
+`android/key.properties` file. Never commit the keystore or passwords. Create
+the file with paths and values for the upload key:
+
+```properties
+storeFile=momo-upload-key.jks
+storePassword=...
+keyAlias=momo-upload
+keyPassword=...
+```
+
+The original Play upload certificate is not present in this repository. A new
+upload key will not match the old certificate; if Play Console reports that the
+expected certificate is `F0:F0:41:99:50:DE:9F:53:A7:B4:D5:DE:AC:C3:4A:80:35:8D:C3:71`,
+register the new key's certificate in Play Console by requesting an upload-key
+reset, then build and upload the new AAB.
+
 Android launcher artwork is preserved in `resources/icon.png`, outside generated
 build folders. On Windows, run `./scripts/update-android-icon.ps1` after replacing
 it to regenerate the standard, round, and adaptive icons for all screen densities.
