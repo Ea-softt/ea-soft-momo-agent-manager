@@ -105,8 +105,12 @@ npm run cap:sync:ios
 ```
 
 Use `npm run cap:open:android` or `npm run cap:open:ios` to reopen a project without
-rebuilding. Signed release APK/AAB files are produced in Android Studio. iOS
-archives and signing are managed in Xcode.
+rebuilding. Android Gradle builds, including signed release APKs and AABs from
+Android Studio, rebuild and copy the current web app automatically. Node.js and
+the installed npm dependencies are required when building Android. Run
+`npm run cap:sync:android` when adding or changing Capacitor plugins or native
+configuration before building; the automatic asset refresh does not update native
+plugin dependencies. iOS archives and signing are managed in Xcode.
 
 ### Android Play signing
 

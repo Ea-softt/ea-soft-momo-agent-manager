@@ -75,6 +75,19 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
+def refreshWebAssets = tasks.register('refreshWebAssets', Exec) {
+    workingDir rootProject.projectDir.parentFile
+    if (org.gradle.internal.os.OperatingSystem.current().isWindows()) {
+        commandLine 'cmd', '/c', 'npm.cmd', 'run', 'android:assets'
+    } else {
+        commandLine 'npm', 'run', 'android:assets'
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn refreshWebAssets
+}
+
 try {
     def servicesJSON = file('google-services.json')
     if (servicesJSON.text) {

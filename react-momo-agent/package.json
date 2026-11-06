@@ -15,6 +15,7 @@
     "cap:sync": "npm run build && cap sync",
     "cap:sync:android": "npm run build && cap sync android",
     "cap:sync:ios": "npm run build && cap sync ios",
+    "android:assets": "npm run build && cap copy android",
     "android": "npm run cap:sync:android && cap open android",
     "ios": "npm run cap:sync:ios && cap open ios",
     "cap:add:android": "cap add android",
