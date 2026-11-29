@@ -325,6 +325,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       amountFieldRef.current?.focus();
       return;
     }
+    if (action === 'AIRTIME' && ghcInputToPesewas(amountInput) >= 10000 &&
+        !window.confirm('Are you sure you want to transact airtime?')) return;
     if (!UssdService.isAndroid()) {
       showToast('Automatic USSD requires the installed Android app.');
       return;
