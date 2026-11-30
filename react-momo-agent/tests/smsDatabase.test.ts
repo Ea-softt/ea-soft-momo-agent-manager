@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { MomoDatabaseManager } from '../src/database/database.ts';
+import { parseMomoSms } from '../src/services/smsParsers.ts';
+
+function memoryPersistence() {
+  let saved: any = null;
+  return {
+    async load() { return saved; },
+    async save(state: any) { saved = structuredClone(state); }
+  };
+}
+
+test('SMS-detected transactions save to SQLite with all extracted fields and prevent duplicates', async () => {
+  const db = new MomoDatabaseManager();
+  await db.initialize(memoryPersistence());
+
+  const sms = 'You have received GH₵500.00 from Kwame Mensah (024XXXXXXX) on 26/11/2026 at 4:33 PM. Transaction ID: M123456789. New wallet balance: GH₵2,500.00.';
+  const parsed = parseMomoSms('MobileMoney', sms);
+  assert.ok(parsed);
+
+  const first = await db.recordSmsTransactionAtomic({
+    type: parsed.transactionType,
+    customerPhone: parsed.customerPhone,
+    customerName: parsed.customerName,
+    amountPesewas: parsed.amountPesewas,
+    provider: parsed.provider,
+    networkLabel: parsed.networkLabel,
+    smsTransactionLabel: parsed.smsTransactionLabel,
+    externalTransactionId: parsed.externalTransactionId,
+    smsDate: parsed.smsDate,
+    smsTime: parsed.smsTime,
+    walletBalancePesewas: parsed.walletBalancePesewas,
+    notes: `Auto-detected from ${parsed.networkLabel} SMS`
+  });
+
+  assert.equal(first.success, true);
+  assert.ok(first.transaction);
+  assert.equal(first.transaction.customerName, 'Kwame Mensah');
+  assert.equal(first.transaction.customerPhone, '024XXXXXXX');
+  assert.equal(first.transaction.externalTransactionId, 'M123456789');
+  assert.equal(first.transaction.smsDate, '26/11/2026');
+  assert.equal(first.transaction.smsTime, '4:33 PM');
+  assert.equal(first.transaction.walletBalancePesewas, 250000);
+  assert.equal(first.transaction.networkLabel, 'MTN MoMo');
+  assert.equal(first.transaction.source, 'SMS');
+
+  // Cash received = CASH_OUT: float +500.00, cash -500.00
+  const balance = db.getBalance();
+  assert.equal(balance.floatPesewas, 50000);
+  assert.equal(balance.cashPesewas, -50000);
+
+  // Duplicate externalTransactionId must be rejected without changing balances
+  const duplicate = await db.recordSmsTransactionAtomic({
+    type: parsed.transactionType,
+    customerPhone: parsed.customerPhone,
+    customerName: parsed.customerName,
+    amountPesewas: parsed.amountPesewas,
+    provider: parsed.provider,
+    externalTransactionId: 'm123456789'
+  });
+  assert.equal(duplicate.success, false);
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(db.getAllTransactions().length, 1);
+  assert.equal(db.getBalance().floatPesewas, 50000);
+});

@@ -26,6 +26,8 @@ import {
 import { UssdService } from './services/UssdService';
 import type { UssdStatus } from './services/UssdService';
 import { UssdSettings } from './components/UssdSettings';
+import { SmsService } from './services/SmsService';
+import { SmsAutoDetectSettings } from './components/SmsAutoDetectSettings';
 import { clearPending, readPending, savePending } from './services/pendingTransaction';
 import type { PendingTransaction } from './services/pendingTransaction';
 import { matchedCarrierResult } from './services/carrierResult';
@@ -110,6 +112,44 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     const timer = window.setInterval(refresh, 400);
     return () => { alive = false; window.clearInterval(timer); void listener.then(handle => handle?.remove()).catch(() => {}); };
   }, [pendingConfirmation?.ussdStarted, pendingConfirmation?.reference]);
+
+  useEffect(() => {
+    if (!SmsService.isAndroid()) return;
+    let alive = true;
+    const syncQueued = () => {
+      if (!SmsService.isAutoDetectEnabled()) return;
+      void SmsService.drainPendingSms(db).then(result => {
+        if (!alive || result.saved.length === 0) return;
+        refreshData();
+        const latest = result.saved[result.saved.length - 1];
+        showToast(
+          result.saved.length === 1
+            ? `📩 ${latest.networkLabel}: ${latest.smsTransactionLabel} of ${pesewasToGhc(latest.amountPesewas)} saved automatically.`
+            : `📩 ${result.saved.length} MoMo SMS transactions saved automatically.`
+        );
+      }).catch(() => {});
+    };
+    syncQueued();
+    const listener = SmsService.onSmsReceived(msg => {
+      if (!alive || !SmsService.isAutoDetectEnabled()) return;
+      void SmsService.processMessage(db, msg, true).then(outcome => {
+        void SmsService.acknowledgeIds([msg.id]);
+        if (alive && outcome === 'saved') {
+          refreshData();
+          showToast('📩 New MoMo SMS transaction saved to SQLite!');
+        }
+      }).catch(() => {});
+    }).catch(() => null);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncQueued();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+      void listener.then(handle => handle?.remove()).catch(() => {});
+    };
+  }, [db]);
 
   // Daily Closing State
   const [countedCashText, setCountedCashText] = useState('');
@@ -747,9 +787,17 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                   }}
                 >
                   <div>
-                    <span style={{ fontWeight: 'bold', fontSize: '15px' }}>{tx.customerPhone || 'Withdraw Commission'} ({tx.provider})</span>
-                    <p style={{ fontSize: '12px' }}>{tx.transactionType.replace(/_/g, ' ')}</p>
-                    <p style={{ fontSize: '12px', color: 'var(--muted)' }}>{tx.reference} • {formatDisplayDate(tx.createdAt)}</p>
+                    <span style={{ fontWeight: 'bold', fontSize: '15px' }}>
+                      {tx.customerName ? `${tx.customerName} • ` : ''}{tx.customerPhone || 'Withdraw Commission'} ({tx.networkLabel || tx.provider})
+                    </span>
+                    <p style={{ fontSize: '12px' }}>
+                      {tx.smsTransactionLabel || tx.transactionType.replace(/_/g, ' ')}
+                      {tx.externalTransactionId ? ` • ID: ${tx.externalTransactionId}` : ''}
+                    </p>
+                    <p style={{ fontSize: '12px', color: 'var(--muted)' }}>
+                      {tx.reference} • {tx.smsDate && tx.smsTime ? `${tx.smsDate} ${tx.smsTime}` : formatDisplayDate(tx.createdAt)}
+                      {tx.walletBalancePesewas !== undefined ? ` • Bal: ${pesewasToGhc(tx.walletBalancePesewas)}` : ''}
+                    </p>
                     {tx.notes && <p style={{ fontSize: '11px', color: 'var(--muted)' }}>Note: {tx.notes}</p>}
                   </div>
                   <div style={{ textAlign: 'right' }}>
@@ -859,6 +907,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             await db.setAgentProfile(profile); refreshData();
           }} />
           <SecuritySettings onSignOut={onSignOut} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} />
+          <SmsAutoDetectSettings db={db} onTransactionsSynced={refreshData} />
           <UssdSettings />
           <ReferralSettings />
           <section className="account-card">

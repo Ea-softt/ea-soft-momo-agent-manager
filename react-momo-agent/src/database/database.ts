@@ -264,6 +264,48 @@ export class MomoDatabaseManager {
     return this.perform(() => this.recordTransaction(params)).catch(error => ({ success: false, error: error instanceof Error ? error.message : 'Database save failed.' }));
   }
 
+  public recordSmsTransactionAtomic(params: {
+    type: TransactionType;
+    customerPhone: string;
+    customerName?: string;
+    amountPesewas: number;
+    provider: string;
+    networkLabel?: string;
+    smsTransactionLabel?: string;
+    externalTransactionId: string;
+    smsDate?: string;
+    smsTime?: string;
+    walletBalancePesewas?: number;
+    notes?: string;
+  }): Promise<{ success: boolean; duplicate?: boolean; transaction?: MomoTransaction; error?: string }> {
+    return this.perform(() => {
+      const extId = params.externalTransactionId.trim();
+      if (!extId) return { success: false, error: 'Transaction ID is required.' };
+      const existing = this.state.transactions.find(
+        t => t.externalTransactionId && t.externalTransactionId.toLowerCase() === extId.toLowerCase()
+      );
+      if (existing) {
+        return { success: false, duplicate: true, transaction: existing, error: `Transaction ${extId} already recorded.` };
+      }
+      return this.recordTransaction({
+        type: params.type,
+        customerPhone: params.customerPhone,
+        amountPesewas: params.amountPesewas,
+        provider: params.provider,
+        status: 'SUCCESSFUL',
+        notes: params.notes,
+        source: 'SMS',
+        customerName: params.customerName,
+        externalTransactionId: extId,
+        smsDate: params.smsDate,
+        smsTime: params.smsTime,
+        walletBalancePesewas: params.walletBalancePesewas,
+        networkLabel: params.networkLabel,
+        smsTransactionLabel: params.smsTransactionLabel
+      });
+    }).catch(error => ({ success: false, error: error instanceof Error ? error.message : 'Database save failed.' }));
+  }
+
   private recordTransaction(params: {
     type: TransactionType;
     customerPhone: string;
@@ -273,9 +315,35 @@ export class MomoDatabaseManager {
     notes?: string;
     explicitReference?: string;
     ussdReference?: string;
+    source?: 'MANUAL' | 'USSD' | 'SMS';
+    customerName?: string;
+    externalTransactionId?: string;
+    smsDate?: string;
+    smsTime?: string;
+    walletBalancePesewas?: number;
+    networkLabel?: string;
+    smsTransactionLabel?: string;
   }): { success: boolean; transaction?: MomoTransaction; error?: string } {
-    const { type, customerPhone: enteredPhone, amountPesewas, provider, status, notes, explicitReference, ussdReference } = params;
-    const customerPhone = normalizeCustomerNumber(enteredPhone) ?? '';
+    const {
+      type,
+      customerPhone: enteredPhone,
+      amountPesewas,
+      provider,
+      status,
+      notes,
+      explicitReference,
+      ussdReference,
+      source,
+      customerName,
+      externalTransactionId,
+      smsDate,
+      smsTime,
+      walletBalancePesewas,
+      networkLabel,
+      smsTransactionLabel
+    } = params;
+    const normalizedPhone = normalizeCustomerNumber(enteredPhone);
+    const customerPhone = normalizedPhone ?? (source === 'SMS' ? (enteredPhone.trim() || 'Unknown') : '');
     if (!['CASH_IN', 'CASH_OUT', 'PAY_TO_AGENT', 'AIRTIME', 'WITHDRAW_COMMISSION'].includes(type) || !['SUCCESSFUL', 'FAILED', 'CANCELLED', 'REVERSED'].includes(status)) return { success: false, error: 'Invalid transaction type or status.' };
     if (!customerPhone && !(type === 'WITHDRAW_COMMISSION' && enteredPhone === '')) return { success: false, error: 'Customer phone must have exactly 10 digits, starting with 0.' };
     if (ussdReference !== undefined && (!/^[0-9]{4}$/.test(ussdReference) || ussdReference !== customerPhone.replace(/[\s()+-]/g, '').slice(-4))) return { success: false, error: 'Invalid USSD reference.' };
@@ -335,6 +403,14 @@ export class MomoDatabaseManager {
       transactionType: type,
       ussdReference,
       customerPhone,
+      ...(customerName ? { customerName } : {}),
+      ...(externalTransactionId ? { externalTransactionId } : {}),
+      ...(smsDate ? { smsDate } : {}),
+      ...(smsTime ? { smsTime } : {}),
+      ...(walletBalancePesewas !== undefined ? { walletBalancePesewas } : {}),
+      ...(networkLabel ? { networkLabel } : {}),
+      ...(smsTransactionLabel ? { smsTransactionLabel } : {}),
+      ...(source ? { source } : {}),
       amountPesewas,
       feePesewas: 0,
       commissionPesewas: 0,

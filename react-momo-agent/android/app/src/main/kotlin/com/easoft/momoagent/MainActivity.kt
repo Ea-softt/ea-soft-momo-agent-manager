@@ -8,6 +8,7 @@ class MainActivity : BridgeActivity() {
         registerPlugin(AgentAuthPlugin::class.java)
         registerPlugin(UssdPlugin::class.java)
         registerPlugin(AgentDatabasePlugin::class.java)
+        registerPlugin(SmsPlugin::class.java)
         super.onCreate(savedInstanceState)
     }
 }

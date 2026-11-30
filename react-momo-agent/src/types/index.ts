@@ -17,6 +17,14 @@ export interface MomoTransaction {
   ussdReference?: string;
   transactionType: TransactionType;
   customerPhone: string;
+  customerName?: string;
+  externalTransactionId?: string;
+  smsDate?: string;
+  smsTime?: string;
+  walletBalancePesewas?: number;
+  networkLabel?: string;
+  smsTransactionLabel?: string;
+  source?: 'MANUAL' | 'USSD' | 'SMS';
   amountPesewas: number;
   feePesewas: number;
   commissionPesewas: number;
