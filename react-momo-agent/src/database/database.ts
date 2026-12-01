@@ -276,6 +276,7 @@ export class MomoDatabaseManager {
     smsDate?: string;
     smsTime?: string;
     walletBalancePesewas?: number;
+    rawSmsBody?: string;
     notes?: string;
   }): Promise<{ success: boolean; duplicate?: boolean; transaction?: MomoTransaction; error?: string }> {
     return this.perform(() => {
@@ -301,7 +302,8 @@ export class MomoDatabaseManager {
         smsTime: params.smsTime,
         walletBalancePesewas: params.walletBalancePesewas,
         networkLabel: params.networkLabel,
-        smsTransactionLabel: params.smsTransactionLabel
+        smsTransactionLabel: params.smsTransactionLabel,
+        rawSmsBody: params.rawSmsBody
       });
     }).catch(error => ({ success: false, error: error instanceof Error ? error.message : 'Database save failed.' }));
   }
@@ -323,6 +325,7 @@ export class MomoDatabaseManager {
     walletBalancePesewas?: number;
     networkLabel?: string;
     smsTransactionLabel?: string;
+    rawSmsBody?: string;
   }): { success: boolean; transaction?: MomoTransaction; error?: string } {
     const {
       type,
@@ -340,7 +343,8 @@ export class MomoDatabaseManager {
       smsTime,
       walletBalancePesewas,
       networkLabel,
-      smsTransactionLabel
+      smsTransactionLabel,
+      rawSmsBody
     } = params;
     const normalizedPhone = normalizeCustomerNumber(enteredPhone);
     const customerPhone = normalizedPhone ?? (source === 'SMS' ? (enteredPhone.trim() || 'Unknown') : '');
@@ -410,6 +414,7 @@ export class MomoDatabaseManager {
       ...(walletBalancePesewas !== undefined ? { walletBalancePesewas } : {}),
       ...(networkLabel ? { networkLabel } : {}),
       ...(smsTransactionLabel ? { smsTransactionLabel } : {}),
+      ...(rawSmsBody ? { rawSmsBody } : {}),
       ...(source ? { source } : {}),
       amountPesewas,
       feePesewas: 0,

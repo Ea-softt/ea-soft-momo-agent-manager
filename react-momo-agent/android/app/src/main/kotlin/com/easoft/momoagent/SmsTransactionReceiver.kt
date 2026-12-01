@@ -13,12 +13,9 @@ object SmsQueueStore {
     private const val KEY_ITEMS = "pending_items"
     private const val MAX_ITEMS = 100
 
-    private val MOMO_SENDER_RE = Regex("(mtn|mobile\\s*money|m-money|momo|telecel|vodafone|v-cash|vcash|at\\s*money|atmoney|airtel|tigo)", RegexOption.IGNORE_CASE)
-    private val CURRENCY_RE = Regex("(ghs|gh[₵¢c]|ghc)\\s*[0-9]", RegexOption.IGNORE_CASE)
-
     fun isCandidateMomoSms(sender: String, body: String): Boolean {
         if (body.isBlank()) return false
-        return MOMO_SENDER_RE.containsMatchIn(sender) || CURRENCY_RE.containsMatchIn(body)
+        return sender.trim().equals("MobileMoney", ignoreCase = true)
     }
 
     @Synchronized

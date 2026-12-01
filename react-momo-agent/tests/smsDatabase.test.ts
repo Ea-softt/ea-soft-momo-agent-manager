@@ -31,11 +31,13 @@ test('SMS-detected transactions save to SQLite with all extracted fields and pre
     smsDate: parsed.smsDate,
     smsTime: parsed.smsTime,
     walletBalancePesewas: parsed.walletBalancePesewas,
+    rawSmsBody: parsed.rawBody,
     notes: `Auto-detected from ${parsed.networkLabel} SMS`
   });
 
   assert.equal(first.success, true);
   assert.ok(first.transaction);
+  assert.equal(first.transaction.rawSmsBody, sms);
   assert.equal(first.transaction.customerName, 'Kwame Mensah');
   assert.equal(first.transaction.customerPhone, '024XXXXXXX');
   assert.equal(first.transaction.externalTransactionId, 'M123456789');

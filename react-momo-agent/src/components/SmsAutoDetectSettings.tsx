@@ -73,7 +73,7 @@ export function SmsAutoDetectSettings({ db, onTransactionsSynced }: SmsAutoDetec
         Automatic SMS Transaction Detection
       </h3>
       <p className="account-hint">
-        Automatically detects incoming MTN MoMo, Telecel Cash, and AT Money confirmation SMS messages and saves them to SQLite without manual entry.
+        Automatically detects incoming MobileMoney confirmation SMS messages and saves them to SQLite without manual entry.
       </p>
 
       <div style={{ marginTop: '10px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>

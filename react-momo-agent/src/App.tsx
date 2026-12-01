@@ -68,6 +68,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     }
   }, [premiumActive]);
   const [editingTransaction, setEditingTransaction] = useState<MomoTransaction | null>(null);
+  const [selectedTransaction, setSelectedTransaction] = useState<MomoTransaction | null>(null);
   const [editedStatus, setEditedStatus] = useState<TransactionStatus>('SUCCESSFUL');
   const [historyBusy, setHistoryBusy] = useState(false);
   const [phoneInput, setPhoneInput] = useState('');
@@ -657,6 +658,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             {transactions.slice(0, 5).map(tx => (
               <div
                 key={tx.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedTransaction(tx)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedTransaction(tx); } }}
                 style={{
                   background: 'var(--surface)',
                   padding: '12px',
@@ -665,12 +670,16 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                   marginBottom: '8px',
                   display: 'flex',
                   justifyContent: 'space-between',
-                  alignItems: 'center'
+                  alignItems: 'center',
+                  cursor: 'pointer'
                 }}
               >
                 <div>
                   <span style={{ fontWeight: 'bold', fontSize: '14px' }}>{tx.customerPhone || 'Withdraw Commission'} ({tx.provider})</span>
-                  <p style={{ fontSize: '11px', color: 'var(--muted)' }}>{tx.reference} • {formatTimeOnly(tx.createdAt)}</p>
+                  <p style={{ fontSize: '11px', color: 'var(--muted)' }}>
+                    {tx.reference} • {tx.smsTime || formatTimeOnly(tx.createdAt)}
+                    {tx.rawSmsBody ? ' • Tap for SMS detail' : ''}
+                  </p>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <p style={{ fontWeight: 'bold', color: tx.transactionType === 'CASH_OUT' ? 'var(--cash-out)' : 'var(--success)' }}>
@@ -775,6 +784,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               filteredTransactions.map(tx => (
                 <div
                   key={tx.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedTransaction(tx)}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedTransaction(tx); } }}
                   style={{
                     background: 'var(--surface)',
                     padding: '14px',
@@ -783,12 +796,13 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                     marginBottom: '8px',
                     display: 'flex',
                     justifyContent: 'space-between',
-                    alignItems: 'center'
+                    alignItems: 'center',
+                    cursor: 'pointer'
                   }}
                 >
                   <div>
                     <span style={{ fontWeight: 'bold', fontSize: '15px' }}>
-                      {tx.customerName ? `${tx.customerName} • ` : ''}{tx.customerPhone || 'Withdraw Commission'} ({tx.networkLabel || tx.provider})
+                      {tx.customerPhone || 'Withdraw Commission'} ({tx.networkLabel || tx.provider})
                     </span>
                     <p style={{ fontSize: '12px' }}>
                       {tx.smsTransactionLabel || tx.transactionType.replace(/_/g, ' ')}
@@ -807,7 +821,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                     <span style={{ fontSize: '10px', fontWeight: 'bold', padding: '3px 8px', borderRadius: '4px', background: tx.status === 'SUCCESSFUL' ? 'var(--success-soft)' : 'var(--danger-soft)', color: tx.status === 'SUCCESSFUL' ? 'var(--success)' : 'var(--danger)' }}>
                       {tx.status}
                     </span>
-                    <div style={{ display: 'flex', gap: '8px', marginTop: '10px', justifyContent: 'flex-end' }}>
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '10px', justifyContent: 'flex-end' }} onClick={e => e.stopPropagation()}>
                       <button className="history-action" disabled={!premiumActive || (historyBusy)} onClick={() => { setEditingTransaction(tx); setEditedStatus(tx.status); }}>Edit</button>
                       <button className="history-action" disabled={!premiumActive || (historyBusy)} style={{ color: 'var(--danger)' }} onClick={() => {
                         if (window.confirm(`Delete ${tx.reference}? Its balance effect will be reversed. This changes your records only.`)) void changeHistory(tx.reference);
@@ -1161,6 +1175,98 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 Cancel
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: TRANSACTION DETAIL (AUTO MESSAGE & EXTRACTED FIELDS) */}
+      {selectedTransaction && (
+        <div
+          onClick={() => setSelectedTransaction(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1500, padding: '16px' }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ background: 'var(--surface)', width: '100%', maxWidth: '420px', padding: '20px', borderRadius: '16px', color: 'var(--text)', border: '1px solid var(--border)' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: 'bold' }}>Transaction Details</h3>
+              <button type="button" className="agent-menu-trigger" aria-label="Close Details" onClick={() => setSelectedTransaction(null)}>
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+
+            {selectedTransaction.rawSmsBody && (
+              <div style={{ padding: '12px', borderRadius: '10px', background: 'var(--neutral)', marginBottom: '14px', fontSize: '13px', lineHeight: 1.5 }}>
+                <div style={{ fontSize: '11px', fontWeight: 'bold', color: 'var(--muted)', marginBottom: '4px' }}>AUTO MESSAGE (MobileMoney SMS)</div>
+                <div>{selectedTransaction.rawSmsBody}</div>
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '13px', marginBottom: '16px' }}>
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>Customer Number</span>
+                <strong>{selectedTransaction.customerPhone || 'Withdraw Commission'}</strong>
+              </div>
+              {selectedTransaction.customerName && (
+                <div>
+                  <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>Customer Name</span>
+                  <strong>{selectedTransaction.customerName}</strong>
+                </div>
+              )}
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>Transaction Type</span>
+                <strong>{selectedTransaction.smsTransactionLabel || selectedTransaction.transactionType.replace(/_/g, ' ')}</strong>
+              </div>
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>Amount</span>
+                <strong>{pesewasToGhc(selectedTransaction.amountPesewas)}</strong>
+              </div>
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>Network</span>
+                <strong>{selectedTransaction.networkLabel || selectedTransaction.provider}</strong>
+              </div>
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>Status</span>
+                <strong>{selectedTransaction.status}</strong>
+              </div>
+              {selectedTransaction.externalTransactionId && (
+                <div>
+                  <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>Transaction ID</span>
+                  <strong>{selectedTransaction.externalTransactionId}</strong>
+                </div>
+              )}
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>Local Reference</span>
+                <strong>{selectedTransaction.reference}</strong>
+              </div>
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>Date &amp; Time</span>
+                <strong>
+                  {selectedTransaction.smsDate && selectedTransaction.smsTime
+                    ? `${selectedTransaction.smsDate} ${selectedTransaction.smsTime}`
+                    : formatDisplayDate(selectedTransaction.createdAt)}
+                </strong>
+              </div>
+              {selectedTransaction.walletBalancePesewas !== undefined && (
+                <div>
+                  <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>New Wallet Balance</span>
+                  <strong>{pesewasToGhc(selectedTransaction.walletBalancePesewas)}</strong>
+                </div>
+              )}
+            </div>
+
+            {!selectedTransaction.rawSmsBody && selectedTransaction.notes && (
+              <p style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '14px' }}>Note: {selectedTransaction.notes}</p>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSelectedTransaction(null)}
+              style={{ width: '100%', padding: '10px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer' }}
+            >
+              Close
+            </button>
           </div>
         </div>
       )}

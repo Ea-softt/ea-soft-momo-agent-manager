@@ -340,23 +340,14 @@ export function parseAtMoneySms(sender: string, body: string, receivedAtMs = Dat
   };
 }
 
+export function isMobileMoneySender(sender: string): boolean {
+  return sender.trim().toLowerCase() === 'mobilemoney';
+}
+
 /**
- * Routes an incoming SMS to the matching network parser, with ordered fallback.
+ * Only records incoming confirmation messages from the official "MobileMoney" sender.
  */
 export function parseMomoSms(sender: string, body: string, receivedAtMs = Date.now()): ParsedMomoSms | null {
-  const s = sender.trim();
-  if (/\b(?:telecel|vodafone|vcash|v-cash)\b/i.test(s)) {
-    return parseTelecelCashSms(sender, body, receivedAtMs);
-  }
-  if (/\b(?:atmoney|at money|airteltigo|tigocash|airtel)\b/i.test(s) || /^at$/i.test(s)) {
-    return parseAtMoneySms(sender, body, receivedAtMs);
-  }
-  if (/\b(?:mtn|mobilemoney|mobile money|momo|m-money)\b/i.test(s)) {
-    return parseMtnMomoSms(sender, body, receivedAtMs);
-  }
-  return (
-    parseMtnMomoSms(sender, body, receivedAtMs) ||
-    parseTelecelCashSms(sender, body, receivedAtMs) ||
-    parseAtMoneySms(sender, body, receivedAtMs)
-  );
+  if (!isMobileMoneySender(sender)) return null;
+  return parseMtnMomoSms(sender, body, receivedAtMs);
 }

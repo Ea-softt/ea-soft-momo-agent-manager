@@ -24,6 +24,7 @@ export interface MomoTransaction {
   walletBalancePesewas?: number;
   networkLabel?: string;
   smsTransactionLabel?: string;
+  rawSmsBody?: string;
   source?: 'MANUAL' | 'USSD' | 'SMS';
   amountPesewas: number;
   feePesewas: number;

@@ -107,6 +107,7 @@ export class SmsService {
       smsDate: parsed.smsDate,
       smsTime: parsed.smsTime,
       walletBalancePesewas: parsed.walletBalancePesewas,
+      rawSmsBody: parsed.rawBody,
       notes: `Auto-detected from ${parsed.networkLabel} SMS (${parsed.externalTransactionId})`
     });
 
