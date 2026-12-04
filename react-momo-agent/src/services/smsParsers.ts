@@ -344,6 +344,12 @@ export function isMobileMoneySender(sender: string): boolean {
   return sender.trim().toLowerCase() === 'mobilemoney';
 }
 
+export function isPremiumRecipientPaymentSms(sender: string, body: string): boolean {
+  return isMobileMoneySender(sender) &&
+    /\bEMMANUEL[\s.]+ACKAH\b/i.test(body) &&
+    /\b(?:you have (?:successfully )?(?:sent|transferred)|sent to|transfer(?:red)? to|cash[- ]?in made for|payment made for)\b/i.test(body);
+}
+
 /**
  * Only records incoming confirmation messages from the official "MobileMoney" sender.
  */

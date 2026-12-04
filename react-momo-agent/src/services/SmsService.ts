@@ -3,7 +3,7 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import type { MomoDatabaseManager } from '../database/database';
 import { pesewasToGhc } from '../utils/currency.ts';
 import { normalizeCustomerNumber } from '../utils/customerNumbers.ts';
-import { parseMomoSms } from './smsParsers.ts';
+import { isPremiumRecipientPaymentSms, parseMomoSms } from './smsParsers.ts';
 import type { ParsedMomoSms } from './smsParsers.ts';
 import type { PendingTransaction } from './pendingTransaction.ts';
 
@@ -100,6 +100,7 @@ export class SmsService {
     customerPhone = '',
     pendingTransaction?: PendingTransaction
   ): Promise<'saved' | 'duplicate' | 'ignored'> {
+    if (isPremiumRecipientPaymentSms(message.sender, message.body)) return 'ignored';
     const parsed = parseMomoSms(message.sender, message.body, message.receivedAtMs);
     if (!parsed) return 'ignored';
     const matchedPending = pendingTransaction &&
@@ -187,6 +188,14 @@ export class SmsService {
       else ignored++;
     }
     return { saved, duplicates, ignored };
+  }
+
+  static async scanRecentMessages(limit = 50): Promise<RawSmsMessage[]> {
+    if (!this.isAndroid()) {
+      throw new Error('SMS inbox scanning is only available in the installed Android app.');
+    }
+    const { messages } = await native.scanRecentSms({ limit });
+    return messages;
   }
 
   static async acknowledgeIds(ids: string[]): Promise<void> {

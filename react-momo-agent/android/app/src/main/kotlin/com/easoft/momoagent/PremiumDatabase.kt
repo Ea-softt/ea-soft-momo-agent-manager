@@ -94,6 +94,27 @@ class PremiumDatabase(private val appContext: Context) : SQLiteOpenHelper(appCon
             return renewed
         } finally { db.endTransaction() }
     }
+    @Synchronized fun applyOfflinePayment(phone: String, pricePesewas: Int, reference: String, now: Long): JSONObject {
+        require(phone.matches(Regex("0[0-9]{9}")) && pricePesewas > 0 && now > 0) { "Invalid offline Premium payment" }
+        require(Regex("EA-[a-f0-9]{36}").matches(reference)) { "Invalid Premium payment reference" }
+        val current = load(phone)
+        val trustedNow = maxOf(now, current?.getLong("serverNow") ?: 0L)
+        val expiry = PremiumPaymentPolicy.renewedExpiry(current?.getLong("expiresAt") ?: 0L,
+            Math.addExact(trustedNow, PremiumPaymentPolicy.MONTH))
+        val access = JSONObject()
+            .put("phone", phone)
+            .put("serverNow", trustedNow)
+            .put("expiresAt", expiry)
+            .put("trialEndsAt", trustedNow)
+            .put("active", expiry > trustedNow)
+            .put("plan", "PREMIUM")
+            .put("reminder", false)
+            .put("pricePesewas", pricePesewas)
+            .put("currency", "GHS")
+            .put("periodDays", 30)
+            .put("paymentReference", reference)
+        return applyPayment(phone, access)
+    }
     @Synchronized fun applyReferralRewards(phone: String, deviceHash: String, result: JSONObject): JSONObject? {
         val serverNow = result.getLong("serverNow")
         require(serverNow > 0 && result.getInt("pricePesewas") > 0) { "Invalid referral response" }

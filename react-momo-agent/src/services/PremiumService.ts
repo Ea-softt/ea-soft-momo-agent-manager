@@ -15,6 +15,7 @@ interface PremiumNative {
   loadPremiumAccess(): Promise<{ access: PremiumAccess | null }>;
   confirmPremiumPurchase(options: { server: string; phone: string; purchaseToken: string }): Promise<{ paid: boolean; access?: PremiumAccess }>;
   confirmManualPremiumPurchase(options: { server: string; phone: string; claimToken: string }): Promise<{ status: string; access?: PremiumAccess }>;
+  confirmOfflineMtnPremiumPayment(options: { phone: string; pricePesewas: number; startedAtMs: number; smsId: string }): Promise<{ access: PremiumAccess | null }>;
   syncReferralRewards(options: { server: string; phone: string }): Promise<{ access: PremiumAccess | null }>;
 }
 const native = registerPlugin<PremiumNative>('AgentAuth');
@@ -101,6 +102,17 @@ export const PremiumService = {
     const access = validateAccess(result.access, phone);
     if (!access.active || access.plan !== 'PREMIUM') throw new Error('Approved Premium access has expired.');
     return { status: result.status, access };
+  },
+  async confirmOfflineMtnPremiumPayment(phone: string, pricePesewas: number, startedAtMs: number, smsId: string) {
+    if (!android()) throw new Error('Use the installed Android app to confirm an offline MTN payment.');
+    if (!/^0[0-9]{9}$/.test(phone) || !Number.isSafeInteger(pricePesewas) || pricePesewas <= 0 ||
+        !Number.isSafeInteger(startedAtMs) || !/^inbox-[0-9]+$/.test(smsId))
+      throw new Error('Invalid offline MTN payment confirmation.');
+    const result = await native.confirmOfflineMtnPremiumPayment({ phone, pricePesewas, startedAtMs, smsId });
+    if (!result.access) return null;
+    const access = validateAccess(result.access, phone);
+    if (!access.active || access.plan !== 'PREMIUM') throw new Error('Offline Premium access has expired.');
+    return access;
   },
   async verifyPurchase(phone: string, purchaseToken: string) {
     if (!android()) throw new Error('Use the installed Android app for payment.');

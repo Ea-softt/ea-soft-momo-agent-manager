@@ -1,8 +1,8 @@
 # Premium payment gateway
 
-Premium initially costs **GH₵5.50 for 30 days**. The [admin area](ADMIN.md) lets **0541021978** sign in on the same app login screen, change the price, review MTN payment claims, and view user counts, Premium status and recent activity. The updated app requires admin-enabled server storage for manual claim review; read the setup and storage details before deployment.
+Premium initially costs **GH₵5.50 for 30 days**. The [admin area](ADMIN.md) lets **0541021978** sign in on the same app login screen, change the price, review legacy MTN payment claims, and view user counts, Premium status and recent activity.
 
-The updated app starts an MTN cash-in claim. After completing the MTN transfer, the agent enters the transaction ID and sends it to the admin review queue. Premium activates for 30 days only after an admin independently confirms and approves the payment. Paystack remains in use for paid local-password recovery and for older pending purchase sessions. The server does not use a SQL database; with admin enabled, its private `admin.json` stores claim status and carrier transaction IDs alongside reporting data. It never stores the user's PIN or a full carrier receipt.
+The current Android app starts an MTN payment to **0541021978** and activates Premium offline after a matching MobileMoney SMS confirms the configured amount and recipient name **EMMANUEL ACKAH**. It does not submit a transaction ID or require admin approval. Paystack remains in use for paid local-password recovery and older pending checkout sessions. The server does not use a SQL database; with admin enabled, its private `admin.json` stores reporting data and any legacy claim records. It never stores the user's PIN or a full carrier receipt.
 
 Premium days and applied payment references stay in protected Android storage, outside financial backups. New installations start at **0 days**. Reinstalling or clearing app data removes the local balance and installation identity. A new verified purchase or a new server-authorized referral reward can grant days on that installation. Restarting or updating the app keeps its unused days, and each paid checkout adds 30 days only once. The [referral program](ADMIN.md#referral-rewards) adds **3 days to both users** after a referred new user's first verified Premium payment.
 
@@ -13,11 +13,11 @@ Premium days and applied payment references stay in protected Android storage, o
 3. Run `npm start` behind an HTTPS reverse proxy, binding to loopback port 8787. Never package the Paystack secret in the app.
 4. Set the Android app's `VITE_PREMIUM_API_URL` to the same secure gateway address and build/sync the updated app. The native allowlist currently requires `https://104.248.239.23/premium`.
 
-## MTN Premium payment review
+## Legacy MTN payment review
 
-The updated Android app requests `/purchase/manual/start`, which snapshots the current configured price and the fixed company recipient `0541021978` into an installation-bound claim. It then starts MTN `*171#` with options 3 and 1, enters that recipient twice and the saved price, and stops before authorization. The user enters their PIN and confirms manually. Only a completed matching carrier receipt with a financial transaction ID can be submitted to `/purchase/manual/submit`; the pre-payment “will be … continue?” prompt is not treated as success.
+Older Android app versions request `/purchase/manual/start`, which snapshots the current configured price and fixed company recipient `0541021978` into an installation-bound claim. The user manually submits the completed transfer's transaction ID to `/purchase/manual/submit`; the admin then reconciles it and approves or rejects the payment.
 
-Each carrier transaction ID can be submitted only once. Submission leaves the claim pending in the admin portal; the admin must reconcile the transaction ID against company merchant records and approve or reject it. Approval provides one 30-day grant through `/purchase/manual/status`; the Android app applies it once to the installation that created the claim. Claim tokens are random, installation-bound and stored on the server only as hashes. This flow requires the admin registry and updated backend and Android app; enabling it deliberately stores claim metadata and carrier transaction IDs in `admin.json`.
+Each carrier transaction ID can be submitted only once. Approval provides one 30-day grant through `/purchase/manual/status`; the Android app applies it once to the installation that created the claim. Claim tokens are random, installation-bound and stored on the server only as hashes. This compatibility flow requires the admin registry and stores its claim metadata in `admin.json`.
 
 ## Paystack compatibility and recovery
 

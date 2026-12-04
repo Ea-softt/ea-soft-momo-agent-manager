@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseMomoSms, parseMtnMomoSms } from '../src/services/smsParsers.ts';
+import { isPremiumRecipientPaymentSms, parseMomoSms, parseMtnMomoSms } from '../src/services/smsParsers.ts';
 
 test('MobileMoney sender extracts all fields from cash received SMS including masked numbers', () => {
   const sms = 'You have received GH₵500.00 from Kwame Mensah (024XXXXXXX) on 26/11/2026 at 4:33 PM. Transaction ID: M123456789. New wallet balance: GH₵2,500.00.';
@@ -52,4 +52,11 @@ test('SMS parsers ignore OTPs, failed transactions, and non-MoMo messages', () =
   assert.equal(parseMomoSms('MobileMoney', 'Your one-time password (OTP) is 482910. Do not share with anyone.'), null);
   assert.equal(parseMomoSms('MobileMoney', 'Transaction failed: Insufficient funds for GHS 500.00. Transaction ID: M123456789.'), null);
   assert.equal(parseMomoSms('MobileMoney', 'Enjoy 50% bonus data when you recharge via MoMo today!'), null);
+});
+
+test('Premium payment SMS is identified separately from agent cashbook transactions', () => {
+  const body = 'You have successfully sent GHS 5.50 to EMMANUEL ACKAH (0541021978). Transaction ID: 12345678901.';
+  assert.equal(isPremiumRecipientPaymentSms('MobileMoney', body), true);
+  assert.equal(isPremiumRecipientPaymentSms('OtherSender', body), false);
+  assert.equal(isPremiumRecipientPaymentSms('MobileMoney', 'You have received GHS 5.50 from EMMANUEL ACKAH.'), false);
 });

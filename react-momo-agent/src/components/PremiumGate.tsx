@@ -7,20 +7,30 @@ import { watchPaymentConfirmation } from '../services/paymentConfirmation';
 import { AdminService, appRequest } from '../services/AdminService';
 import { db } from '../database/database';
 import { ReferralService } from '../services/ReferralService';
+import { SmsService } from '../services/SmsService';
 import { UssdService } from '../services/UssdService';
 
 const DAY = 86_400_000;
-type PendingPurchase = { kind: 'mtn'; claimToken: string; pricePesewas: number; recipient: string; expiresAt: number; recordReference: string; submitted: boolean }
+const PAYMENT_MONITOR_MS = 10 * 60_000;
+const DEFAULT_PREMIUM_PRICE_PESEWAS = 550;
+const PREMIUM_PRICE_KEY = 'momo_premium_price_pesewas_v1';
+type PendingPurchase = { kind: 'mtn'; pricePesewas: number; recipient: string; startedAtMs: number; recordReference: string }
   | { kind: 'paystack'; purchaseToken: string; url: string };
 function pendingPurchase(value: unknown): PendingPurchase | null {
   if (!value || typeof value !== 'object') return null;
   const candidate = value as Record<string, unknown>;
-  if (candidate.kind === 'mtn' && typeof candidate.claimToken === 'string' &&
-      /^[A-Za-z0-9_-]{43}$/.test(candidate.claimToken) && Number.isSafeInteger(candidate.pricePesewas) &&
-      (candidate.pricePesewas as number) > 0 && candidate.recipient === '0541021978' &&
-      Number.isSafeInteger(candidate.expiresAt) && typeof candidate.recordReference === 'string' &&
-      /^EA-[0-9]{8}-[0-9]{6}$/.test(candidate.recordReference) && typeof candidate.submitted === 'boolean')
-    return candidate as PendingPurchase;
+  if (candidate.kind === 'mtn' && typeof candidate.pricePesewas === 'number' &&
+      Number.isSafeInteger(candidate.pricePesewas) && candidate.pricePesewas > 0 &&
+      candidate.recipient === '0541021978' && typeof candidate.startedAtMs === 'number' &&
+      Number.isSafeInteger(candidate.startedAtMs) && typeof candidate.recordReference === 'string' &&
+      /^EA-[0-9]{8}-[0-9]{6}$/.test(candidate.recordReference))
+    return {
+      kind: 'mtn',
+      pricePesewas: candidate.pricePesewas,
+      recipient: candidate.recipient,
+      startedAtMs: candidate.startedAtMs,
+      recordReference: candidate.recordReference
+    };
   if (isPurchaseSession(candidate.purchaseToken) && typeof candidate.url === 'string')
     return { kind: 'paystack', purchaseToken: candidate.purchaseToken, url: candidate.url };
   return null;
@@ -45,11 +55,20 @@ export function PremiumGate({ phone, onSignOut, children }: {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const [paymentMessage, setPaymentMessage] = useState('');
-  const [currentPrice, setCurrentPrice] = useState<number | null>(null);
-  const [transactionId, setTransactionId] = useState('');
+  const [paymentRestartAvailable, setPaymentRestartAvailable] = useState(false);
+  const [currentPrice, setCurrentPrice] = useState<number>(() => {
+    try {
+      const cached = Number(localStorage.getItem(PREMIUM_PRICE_KEY));
+      return Number.isSafeInteger(cached) && cached > 0 ? cached : DEFAULT_PREMIUM_PRICE_PESEWAS;
+    } catch { return DEFAULT_PREMIUM_PRICE_PESEWAS; }
+  });
+  const [monitoringPayment, setMonitoringPayment] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const mounted = useRef(true);
   const inFlight = useRef(false);
+  const offlineCheckRunning = useRef(false);
+  const checkedSmsIds = useRef(new Set<string>());
+  const monitorUntil = useRef(0);
   const checkedAt = useRef(0);
   const accessRevision = useRef(0);
   const apply = async (value: PremiumAccess, revision = accessRevision.current) => {
@@ -65,76 +84,83 @@ export function PremiumGate({ phone, onSignOut, children }: {
     } catch { /* Missing access keeps services locked; payment remains available. */ }
   };
   const verify = async () => {
-    if (!pending || inFlight.current) return;
+    if (!pending || pending.kind !== 'paystack' || inFlight.current) return;
     inFlight.current = true;
     if (mounted.current) { setChecking(true); setError(''); }
     try {
-      if (pending.kind === 'paystack') {
-        const paid = await PremiumService.verifyPurchase(phone, pending.purchaseToken);
-        if (!paid) {
-          if (mounted.current) setPaymentMessage('Waiting for Paystack to confirm payment.');
-          return;
-        }
-        accessRevision.current++;
-        await apply(paid);
-        localStorage.removeItem(pendingKey);
-        if (mounted.current) { setPending(null); setChecking(false); setError(''); setPaymentMessage('Premium is active for 30 days.'); }
-        try {
-          const rewarded = await PremiumService.syncReferralRewards(phone);
-          if (rewarded) { accessRevision.current++; await apply(rewarded); }
-        } catch { /* The saved bonus is retried on the next online sync. */ }
+      const paid = await PremiumService.verifyPurchase(phone, pending.purchaseToken);
+      if (!paid) {
+        if (mounted.current) setPaymentMessage('Waiting for Paystack to confirm payment.');
         return;
       }
-      if (!pending.submitted) {
-        const snapshot = await UssdService.getStatus();
-        if (snapshot.recordReference !== pending.recordReference) return;
-        if (snapshot.outcome === 'FAILED') {
-          await UssdService.acknowledgeResult(pending.recordReference);
-          localStorage.removeItem(pendingKey);
-          if (mounted.current) {
-            setPending(null);
-            setPaymentMessage('MTN reported that the payment failed. No Premium claim was sent.');
-          }
-          return;
-        }
-        if (snapshot.outcome === 'SUCCESSFUL' && mounted.current)
-          setPaymentMessage('Payment completed. Copy the MTN transaction ID from your receipt and paste it below for admin approval.');
-        return;
-      }
-      const result = await PremiumService.verifyManualPurchase(phone, pending.claimToken);
-      if (result.status === 'approved' && result.access) {
-        accessRevision.current++;
-        await apply(result.access);
-        localStorage.removeItem(pendingKey);
-        if (mounted.current) {
-          setPending(null); setError('');
-          setPaymentMessage('Payment approved. Premium is active for 30 days.');
-        }
-        try {
-          const rewarded = await PremiumService.syncReferralRewards(phone);
-          if (rewarded) { accessRevision.current++; await apply(rewarded); }
-        } catch { /* The saved bonus is retried on the next online sync. */ }
-      } else if (result.status === 'rejected' || result.status === 'expired') {
-        localStorage.removeItem(pendingKey);
-        if (mounted.current) {
-          setPending(null);
-          setPaymentMessage(result.status === 'rejected'
-            ? 'The admin could not verify this payment. Contact the company with your MTN transaction ID.'
-            : 'This payment session expired. Start a new payment if you still want Premium.');
-        }
-      } else if (mounted.current) {
-        setPaymentMessage(result.status === 'pending_review'
-          ? 'Transaction ID sent. Premium will activate after an admin approves the payment.'
-          : 'Complete the MTN payment on your phone. Enter your PIN and confirm the transfer manually.');
-      }
+      accessRevision.current++;
+      await apply(paid);
+      localStorage.removeItem(pendingKey);
+      if (mounted.current) { setPending(null); setChecking(false); setError(''); setPaymentMessage('Premium is active for 30 days.'); }
+      try {
+        const rewarded = await PremiumService.syncReferralRewards(phone);
+        if (rewarded) { accessRevision.current++; await apply(rewarded); }
+      } catch { /* The saved bonus is retried on the next online sync. */ }
     } catch (cause) {
-      if (cause instanceof PremiumError && [403, 410].includes(cause.status) && pending.kind === 'paystack') {
+      if (cause instanceof PremiumError && [403, 410].includes(cause.status)) {
         localStorage.removeItem(pendingKey);
         if (mounted.current) { setPending(null); setChecking(false); }
       }
       if (mounted.current) setError(cause instanceof Error ? cause.message : 'Connect to the internet to confirm payment.');
     } finally {
       inFlight.current = false;
+      if (mounted.current) setChecking(false);
+    }
+  };
+  const checkOfflinePayment = async (purchase: Extract<PendingPurchase, { kind: 'mtn' }>) => {
+    if (offlineCheckRunning.current) return;
+    offlineCheckRunning.current = true;
+    if (mounted.current) { setChecking(true); setError(''); }
+    try {
+      const messages = await SmsService.scanRecentMessages(50);
+      for (const message of messages) {
+        if (!message.id.startsWith('inbox-') || message.receivedAtMs < purchase.startedAtMs ||
+            checkedSmsIds.current.has(message.id)) continue;
+        const confirmed = await PremiumService.confirmOfflineMtnPremiumPayment(
+          phone, purchase.pricePesewas, purchase.startedAtMs, message.id
+        );
+        checkedSmsIds.current.add(message.id);
+        if (!confirmed) continue;
+
+        accessRevision.current++;
+        await apply(confirmed);
+        localStorage.removeItem(pendingKey);
+        if (mounted.current) {
+          setPending(null);
+          setMonitoringPayment(false);
+          setPaymentRestartAvailable(false);
+          setError('');
+          setPaymentMessage('Payment confirmed. Premium is active for 30 days.');
+        }
+        try {
+          const rewarded = await PremiumService.syncReferralRewards(phone);
+          if (rewarded) { accessRevision.current++; await apply(rewarded); }
+        } catch { /* The saved bonus is retried on the next online sync. */ }
+        return;
+      }
+      const carrierResult = await UssdService.getStatus();
+      const failed = carrierResult.recordReference === purchase.recordReference && carrierResult.outcome === 'FAILED';
+      const cancelled = carrierResult.status === 'stopped' && carrierResult.serviceAction === 'PREMIUM_CASH_IN' &&
+        !carrierResult.outcome;
+      if (failed || cancelled) {
+        if (mounted.current) {
+          setPaymentRestartAvailable(true);
+          setMonitoringPayment(false);
+          setPaymentMessage('The MTN payment was cancelled or failed. Restart it if you still want Premium.');
+        }
+      }
+    } catch (cause) {
+      if (mounted.current) {
+        setError(cause instanceof Error ? cause.message : 'Could not check the MTN confirmation SMS.');
+        setMonitoringPayment(false);
+      }
+    } finally {
+      offlineCheckRunning.current = false;
       if (mounted.current) setChecking(false);
     }
   };
@@ -146,7 +172,10 @@ export function PremiumGate({ phone, onSignOut, children }: {
       try {
         const config = await AdminService.config();
         if (!alive) return;
-        if (Number.isSafeInteger(config.pricePesewas) && config.pricePesewas > 0) setCurrentPrice(config.pricePesewas);
+        if (Number.isSafeInteger(config.pricePesewas) && config.pricePesewas > 0) {
+          setCurrentPrice(config.pricePesewas);
+          localStorage.setItem(PREMIUM_PRICE_KEY, String(config.pricePesewas));
+        }
         if (config.referralsEnabled) {
           try {
             await ReferralService.register(phone);
@@ -180,7 +209,7 @@ export function PremiumGate({ phone, onSignOut, children }: {
   }, [phone]);
   useEffect(() => {
     mounted.current = true;
-    if (premiumConfigured) void readLocal();
+    void readLocal();
     const timer = window.setInterval(() => { if (!inFlight.current) void readLocal(); }, 60_000);
     const resume = () => {
       if (document.visibilityState === 'visible' && !inFlight.current) void readLocal();
@@ -196,7 +225,7 @@ export function PremiumGate({ phone, onSignOut, children }: {
     return () => clearInterval(timer);
   }, [access]);
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || pending.kind !== 'paystack') return;
     return watchPaymentConfirmation(verify, {
       isVisible: () => document.visibilityState === 'visible',
       onVisible: callback => {
@@ -205,50 +234,43 @@ export function PremiumGate({ phone, onSignOut, children }: {
       },
       onResume: PremiumService.onResume,
       every: (callback, milliseconds) => {
-        const interval = pending.kind === 'mtn' && !pending.submitted ? 1500 : milliseconds;
-        const timer = window.setInterval(callback, interval);
+        const timer = window.setInterval(callback, milliseconds);
         return () => window.clearInterval(timer);
       }
     });
   }, [phone, pending]);
   useEffect(() => {
-    const offline = () => {
-      if (pending?.kind === 'mtn' && !pending.submitted)
-        setPaymentMessage('Internet is off. Your MTN payment is not lost: reconnect, enter the transaction ID, and send it for admin approval.');
+    if (!monitoringPayment || pending?.kind !== 'mtn') return;
+    const check = () => {
+      if (monitorUntil.current <= Date.now()) {
+        setMonitoringPayment(false);
+        setPaymentMessage('Still waiting for the MTN confirmation SMS. Tap Check MTN payment to check again.');
+      } else if (document.visibilityState === 'visible') {
+        void checkOfflinePayment(pending);
+      }
     };
-    window.addEventListener('offline', offline);
-    if (!navigator.onLine) offline();
-    return () => window.removeEventListener('offline', offline);
-  }, [pending]);
-  const submitTransactionId = async () => {
-    if (busy || pending?.kind !== 'mtn' || pending.submitted) return;
-    const value = transactionId.trim();
-    if (!/^[0-9]{8,20}$/.test(value)) {
-      setError('Enter the 8–20 digit MTN transaction ID from your payment receipt.');
-      return;
-    }
-    setBusy(true); setError(''); setPaymentMessage('');
-    try {
-      const result = await PremiumService.submitManualPurchase(phone, pending.claimToken, value);
-      if (result.status !== 'pending_review') throw new Error('The billing server did not accept the payment for review.');
-      const submitted = { ...pending, submitted: true };
-      localStorage.setItem(pendingKey, JSON.stringify(submitted));
-      setPending(submitted);
-      setTransactionId('');
-      setPaymentMessage('Transaction ID sent. Premium will activate after an admin approves the payment.');
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not send the transaction ID for approval.');
-    } finally {
-      setBusy(false);
-    }
-  };
+    void checkOfflinePayment(pending);
+    const timer = window.setInterval(check, 3000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [monitoringPayment, pending, phone]);
   const pay = async () => {
     if (busy) return;
-    if (pending?.kind === 'mtn' && pending.submitted) return;
     setBusy(true); setError(''); setPaymentMessage('');
     try {
       if (pending?.kind === 'paystack') {
         await PremiumService.openPurchase(pending.url);
+        return;
+      }
+      if (pending?.kind === 'mtn') {
+        checkedSmsIds.current.clear();
+        monitorUntil.current = Date.now() + PAYMENT_MONITOR_MS;
+        setMonitoringPayment(true);
+        setPaymentMessage('Checking for the MTN payment confirmation SMS.');
+        await checkOfflinePayment(pending);
         return;
       }
       if (!UssdService.isAndroid()) throw new Error('Use the installed Android app for MTN payment.');
@@ -258,50 +280,69 @@ export function PremiumGate({ phone, onSignOut, children }: {
         setPaymentMessage('Enable MoMo Agent Manager USSD assistance, then return and tap Pay with MTN again.');
         return;
       }
-      let purchase = pending;
-      let current = await UssdService.getStatus();
+      const current = readiness;
       const activeStatuses = ['running', 'awaiting_authorization', 'needs_attention', 'timed_out'];
-      if (activeStatuses.includes(current.status)) {
-        if (current.serviceAction !== 'PREMIUM_CASH_IN') throw new Error('Finish the current transaction first.');
-        await UssdService.cancelPremiumCashIn();
-        if (purchase?.kind === 'mtn') {
-          purchase = { ...purchase, recordReference: newRecordReference() };
-          localStorage.setItem(pendingKey, JSON.stringify(purchase));
-          setPending(purchase);
-        }
-      } else if (current.recordReference) {
-        if (pending?.kind === 'mtn' && current.recordReference === pending.recordReference &&
-            current.outcome === 'FAILED') {
-          await UssdService.acknowledgeResult(current.recordReference);
-          purchase = { ...pending, recordReference: newRecordReference() };
-          localStorage.setItem(pendingKey, JSON.stringify(purchase));
-          setPending(purchase);
-        } else if (pending?.kind === 'mtn' && current.recordReference === pending.recordReference &&
-            current.outcome === 'SUCCESSFUL') {
-          await UssdService.acknowledgeResult(current.recordReference);
-          purchase = { ...pending, recordReference: newRecordReference() };
-          localStorage.setItem(pendingKey, JSON.stringify(purchase));
-          setPending(purchase);
-        } else {
-          throw new Error('Save the previous carrier result before starting another transaction.');
-        }
-      }
-      if (!purchase) {
-        try { await ReferralService.beforePurchase(phone); }
-        catch { ReferralService.discardPending(phone); }
-        const started = await PremiumService.startManualPurchase(phone);
-        purchase = { kind: 'mtn', ...started, recordReference: newRecordReference(), submitted: false };
-        localStorage.setItem(pendingKey, JSON.stringify(purchase));
-        setPending(purchase);
-      }
-      if (purchase.kind !== 'mtn') return;
+      if (activeStatuses.includes(current.status)) throw new Error('Finish the current transaction first.');
+      if (current.recordReference) throw new Error('Save the previous carrier result before starting another transaction.');
+      await SmsService.scanRecentMessages(1);
+      const purchase: PendingPurchase = {
+        kind: 'mtn',
+        pricePesewas: currentPrice,
+        recipient: '0541021978',
+        startedAtMs: Date.now(),
+        recordReference: newRecordReference()
+      };
+      localStorage.setItem(pendingKey, JSON.stringify(purchase));
+      setPending(purchase);
+      checkedSmsIds.current.clear();
+      setPaymentRestartAvailable(false);
+      monitorUntil.current = Date.now() + PAYMENT_MONITOR_MS;
+      setMonitoringPayment(true);
       await UssdService.startPremiumCashIn((purchase.pricePesewas / 100).toFixed(2), purchase.recordReference);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not start the MTN payment.'); }
+      setPaymentMessage('Waiting for the MTN payment confirmation SMS.');
+    } catch (cause) {
+      if (pending?.kind !== 'mtn') {
+        localStorage.removeItem(pendingKey);
+        setPending(null);
+        setMonitoringPayment(false);
+      }
+      setError(cause instanceof Error ? cause.message : 'Could not start the MTN payment.');
+    }
     finally { setBusy(false); }
   };
-  const active = premiumConfigured && hasPaidAccess(access, remaining);
-  const pricePesewas = pending?.kind === 'mtn' ? pending.pricePesewas : currentPrice ?? access?.pricePesewas;
-  const price = pricePesewas ? `GHS ${(pricePesewas / 100).toFixed(2)}` : 'Premium';
+  const restartPayment = async () => {
+    if (busy || pending?.kind !== 'mtn' || !paymentRestartAvailable) return;
+    if (!window.confirm('The MTN payment was cancelled or failed. Only restart if you did not complete it; a completed payment could be charged twice. Continue?')) return;
+    setBusy(true); setError('');
+    try {
+      const result = await UssdService.getStatus();
+      const failed = result.recordReference === pending.recordReference && result.outcome === 'FAILED';
+      const cancelled = result.status === 'stopped' && result.serviceAction === 'PREMIUM_CASH_IN' && !result.outcome;
+      if (!failed && !cancelled)
+        throw new Error('MTN has not confirmed that this payment was cancelled or failed. Check its status before restarting.');
+      await UssdService.acknowledgeResult(pending.recordReference);
+      const next: PendingPurchase = {
+        ...pending,
+        startedAtMs: Date.now(),
+        recordReference: newRecordReference()
+      };
+      localStorage.setItem(pendingKey, JSON.stringify(next));
+      setPending(next);
+      checkedSmsIds.current.clear();
+      setPaymentRestartAvailable(false);
+      monitorUntil.current = Date.now() + PAYMENT_MONITOR_MS;
+      setMonitoringPayment(true);
+      await UssdService.startPremiumCashIn((next.pricePesewas / 100).toFixed(2), next.recordReference);
+      setPaymentMessage('Payment restarted. Waiting for the MTN confirmation SMS.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not restart the MTN payment.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const active = hasPaidAccess(access, remaining);
+  const pricePesewas = pending?.kind === 'mtn' ? pending.pricePesewas : currentPrice;
+  const price = `GHS ${(pricePesewas / 100).toFixed(2)}`;
   return <PremiumContext.Provider value={active}>
     <div className="premium-content">
       {(!active || remaining <= 5 * DAY) && <div className="premium-banner premium-reminder">
@@ -315,22 +356,14 @@ export function PremiumGate({ phone, onSignOut, children }: {
             finally { setSigningOut(false); }
           }}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
         </div>
-        <button disabled={busy || (pending?.kind === 'mtn' && pending.submitted)} onClick={() => void pay()}>
-          {busy ? 'Starting MTN…' : pending?.kind === 'mtn' && pending.submitted ? 'Awaiting admin approval' : pending?.kind === 'paystack' ? 'Continue previous Paystack payment' : `${active ? 'Renew with MTN' : 'Pay with MTN'} ${price}`}
+        <button disabled={busy || checking} onClick={() => void pay()}>
+          {busy ? 'Starting MTN…' : checking ? 'Checking MTN SMS…' : pending?.kind === 'mtn' ? 'Check MTN payment' : pending?.kind === 'paystack' ? 'Continue previous Paystack payment' : `${active ? 'Renew with MTN' : 'Pay with MTN'} ${price}`}
         </button>
-        {pending?.kind === 'mtn' && !pending.submitted && <form className="account-form" onSubmit={event => {
-          event.preventDefault();
-          void submitTransactionId();
-        }}>
-          <label htmlFor="premium-transaction-id">Copy the MTN transaction ID from your receipt and paste it below
-            <input id="premium-transaction-id" type="text" inputMode="numeric" autoComplete="off" maxLength={20}
-              disabled={busy} value={transactionId} placeholder="Paste transaction ID here"
-              onChange={event => setTransactionId(event.target.value.replace(/\D/g, ''))} />
-          </label>
-          <button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send for admin approval'}</button>
-        </form>}
-        {checking && <span role="status">{pending?.kind === 'mtn' && pending.submitted ? 'Checking approval…' : 'Checking carrier result…'}</span>}
+        {checking && <span role="status">Checking for a matching MTN confirmation SMS…</span>}
         {!checking && !error && paymentMessage && <span role="status">{paymentMessage}</span>}
+        {paymentRestartAvailable && pending?.kind === 'mtn' && <button type="button" disabled={busy} onClick={() => void restartPayment()}>
+          {busy ? 'Restarting…' : `Restart payment (GHS ${(pending.pricePesewas / 100).toFixed(2)})`}
+        </button>}
         {error && <span role="alert">{error}</span>}
       </div>}
       {children}

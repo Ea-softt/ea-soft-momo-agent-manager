@@ -1,11 +1,14 @@
 package com.easoft.momoagent
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Telephony
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -228,6 +231,52 @@ class AgentAuthPlugin : Plugin() {
                 call.resolve(JSObject(result.toString()))
             } catch (e: Exception) {
                 call.reject(paymentFailure(e, "Could not check payment review status"), if (e is PaymentRequestException) e.status.toString() else "502", e)
+            }
+        }
+    }
+    @PluginMethod fun confirmOfflineMtnPremiumPayment(call: PluginCall) {
+        worker.execute {
+            try {
+                AgentAuthSession.requireUnlocked()
+                val phone = call.getString("phone") ?: ""
+                require(credentials.getString("phone", "") == phone) { "Use this phone's sign-in number" }
+                val pricePesewas = call.getInt("pricePesewas") ?: 0
+                val startedAtMs = call.getData().optLong("startedAtMs", 0L)
+                val smsId = call.getString("smsId") ?: ""
+                val inboxId = smsId.removePrefix("inbox-")
+                val now = System.currentTimeMillis()
+                require(Regex("inbox-[0-9]+").matches(smsId) && pricePesewas > 0 &&
+                    startedAtMs in (now - 86_400_000L)..now) { "Invalid offline payment confirmation request" }
+                check(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
+                    "Allow SMS access to confirm the MTN payment"
+                }
+
+                var access: JSONObject? = null
+                val projection = arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)
+                context.contentResolver.query(
+                    Telephony.Sms.Inbox.CONTENT_URI,
+                    projection,
+                    "${Telephony.Sms._ID} = ? AND ${Telephony.Sms.DATE} >= ?",
+                    arrayOf(inboxId, startedAtMs.toString()),
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val sender = cursor.getString(cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)) ?: ""
+                        val body = cursor.getString(cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)) ?: ""
+                        val receivedAtMs = cursor.getLong(cursor.getColumnIndexOrThrow(Telephony.Sms.DATE))
+                        if (receivedAtMs <= now + 120_000L && PremiumMtnPaymentSms.matches(sender, body, pricePesewas)) {
+                            val transactionId = PremiumMtnPaymentSms.transactionId(body)
+                                ?: error("The payment receipt has no transaction reference")
+                            access = PremiumDatabase(context).use {
+                                it.applyOfflinePayment(phone, pricePesewas,
+                                    PremiumMtnPaymentSms.paymentReference(transactionId), now)
+                            }
+                        }
+                    }
+                } ?: error("Could not read the SMS inbox")
+                call.resolve(JSObject().put("access", access ?: org.json.JSONObject.NULL))
+            } catch (e: Exception) {
+                call.reject(e.message ?: "Could not confirm the offline MTN payment", e)
             }
         }
     }
