@@ -5,6 +5,7 @@ import { pesewasToGhc } from '../utils/currency';
 import { normalizeCustomerNumber } from '../utils/customerNumbers';
 import { parseMomoSms } from './smsParsers';
 import type { ParsedMomoSms } from './smsParsers';
+import type { PendingTransaction } from './pendingTransaction';
 
 export interface SmsPermissionStatus {
   smsGranted: boolean;
@@ -96,14 +97,21 @@ export class SmsService {
     db: MomoDatabaseManager,
     message: RawSmsMessage,
     showOverlay = false,
-    customerPhone = ''
+    customerPhone = '',
+    pendingTransaction?: PendingTransaction
   ): Promise<'saved' | 'duplicate' | 'ignored'> {
     const parsed = parseMomoSms(message.sender, message.body, message.receivedAtMs);
     if (!parsed) return 'ignored';
+    const matchedPending = pendingTransaction &&
+      parsed.amountPesewas === pendingTransaction.amountPesewas &&
+      parsed.provider.toLowerCase() === pendingTransaction.provider.toLowerCase()
+      ? pendingTransaction
+      : null;
 
     const res = await db.recordSmsTransactionAtomic({
       type: parsed.transactionType,
-      customerPhone: normalizeCustomerNumber(customerPhone) || parsed.customerPhone,
+      customerPhone: normalizeCustomerNumber(matchedPending?.phone || customerPhone) ||
+        normalizeCustomerNumber(customerPhone) || parsed.customerPhone,
       customerName: parsed.customerName,
       amountPesewas: parsed.amountPesewas,
       provider: parsed.provider,
@@ -114,7 +122,8 @@ export class SmsService {
       smsTime: parsed.smsTime,
       walletBalancePesewas: parsed.walletBalancePesewas,
       rawSmsBody: parsed.rawBody,
-      notes: `Auto-detected from ${parsed.networkLabel} SMS (${parsed.externalTransactionId})`
+      notes: `Auto-detected from ${parsed.networkLabel} SMS (${parsed.externalTransactionId})`,
+      reference: matchedPending?.reference
     });
 
     if (res.success) {
@@ -130,7 +139,11 @@ export class SmsService {
     return res.duplicate ? 'duplicate' : 'ignored';
   }
 
-  static async drainPendingSms(db: MomoDatabaseManager, customerPhone = ''): Promise<SmsSyncResult> {
+  static async drainPendingSms(
+    db: MomoDatabaseManager,
+    customerPhone = '',
+    pendingTransaction?: PendingTransaction
+  ): Promise<SmsSyncResult> {
     if (!this.isAndroid() || !this.isAutoDetectEnabled()) {
       return { saved: [], duplicates: 0, ignored: 0 };
     }
@@ -144,7 +157,7 @@ export class SmsService {
 
     for (const msg of messages) {
       const parsed = parseMomoSms(msg.sender, msg.body, msg.receivedAtMs);
-      const outcome = await this.processMessage(db, msg, false, customerPhone);
+      const outcome = await this.processMessage(db, msg, false, customerPhone, pendingTransaction);
       if (outcome === 'saved' && parsed) saved.push(parsed);
       else if (outcome === 'duplicate') duplicates++;
       else ignored++;

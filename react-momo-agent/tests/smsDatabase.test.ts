@@ -3,11 +3,12 @@ import test from 'node:test';
 import { MomoDatabaseManager } from '../src/database/database.ts';
 import { parseMomoSms } from '../src/services/smsParsers.ts';
 
-function memoryPersistence() {
-  let saved: any = null;
+function memoryPersistence(initialState: any = null) {
+  let saved: any = initialState;
   return {
     async load() { return saved; },
-    async save(state: any) { saved = structuredClone(state); }
+    async save(state: any) { saved = structuredClone(state); },
+    get saved() { return saved; }
   };
 }
 
@@ -81,7 +82,7 @@ test('SMS received after carrier confirmation enriches the existing transaction'
   assert.equal(carrier.success, true);
 
   const sms = await db.recordSmsTransactionAtomic({
-    type: 'CASH_OUT',
+    type: 'CASH_IN',
     customerPhone: '0241234567',
     amountPesewas: 50000,
     provider: 'MTN',
@@ -106,12 +107,13 @@ test('carrier confirmation joins an SMS-first transaction without applying balan
   const reference = await db.reserveReference();
 
   const sms = await db.recordSmsTransactionAtomic({
-    type: 'CASH_OUT',
+    type: 'CASH_IN',
     customerPhone: '0241234567',
     amountPesewas: 50000,
     provider: 'MTN',
     externalTransactionId: 'M123456789',
-    rawSmsBody: 'Cash received SMS'
+    rawSmsBody: 'Cash received SMS',
+    reference
   });
   assert.equal(sms.success, true);
 
@@ -127,7 +129,57 @@ test('carrier confirmation joins an SMS-first transaction without applying balan
   assert.equal(carrier.success, true);
   assert.equal(db.getAllTransactions().length, 1);
   assert.equal(carrier.transaction?.reference, reference);
+  assert.equal(carrier.transaction?.transactionType, 'CASH_IN');
   assert.equal(carrier.transaction?.externalTransactionId, 'M123456789');
+  assert.equal(db.getBalance().cashPesewas, 50000);
+  assert.equal(db.getBalance().floatPesewas, -50000);
+});
+
+test('startup removes a previously saved SMS/carrier duplicate and corrects its balance effect', async () => {
+  const createdAt = new Date().toISOString();
+  const smsReference = 'EA-20261204-000002';
+  const carrierReference = 'EA-20261204-000001';
+  const transaction = {
+    transactionType: 'CASH_OUT' as const,
+    customerPhone: '0241234567',
+    amountPesewas: 50000,
+    feePesewas: 0,
+    commissionPesewas: 0,
+    status: 'SUCCESSFUL' as const,
+    provider: 'MTN',
+    createdAt,
+    updatedAt: createdAt
+  };
+  const db = new MomoDatabaseManager();
+  const persistence = memoryPersistence({
+    settings: { physical_cash_pesewas: '0', momo_float_pesewas: '0' },
+    transactions: [
+      { ...transaction, id: 1, reference: smsReference, source: 'SMS' as const, externalTransactionId: 'M123456789' },
+      { ...transaction, id: 2, reference: carrierReference, transactionType: 'CASH_IN' as const }
+    ],
+    adjustments: [],
+    closings: [],
+    ledger: [
+      {
+        id: 1, entryType: 'TRANSACTION' as const, reference: smsReference,
+        cashBeforePesewas: 0, cashAfterPesewas: -50000, floatBeforePesewas: 0,
+        floatAfterPesewas: 50000, description: 'SMS transaction', timestamp: createdAt
+      },
+      {
+        id: 2, entryType: 'TRANSACTION' as const, reference: carrierReference,
+        cashBeforePesewas: -50000, cashAfterPesewas: 0, floatBeforePesewas: 50000,
+        floatAfterPesewas: 0, description: 'Carrier transaction', timestamp: createdAt
+      }
+    ]
+  });
+
+  await db.initialize(persistence);
+
+  assert.equal(db.getAllTransactions().length, 1);
+  assert.equal(db.getAllTransactions()[0].source, 'SMS');
+  assert.equal(db.getAllTransactions()[0].reference, carrierReference);
   assert.equal(db.getBalance().cashPesewas, -50000);
   assert.equal(db.getBalance().floatPesewas, 50000);
+  assert.equal(persistence.saved.ledger.length, 1);
+  assert.equal(persistence.saved.ledger[0].reference, carrierReference);
 });

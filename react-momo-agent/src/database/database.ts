@@ -29,17 +29,23 @@ export interface StatePersistence {
 
 const TRANSACTION_CORRELATION_WINDOW_MS = 10 * 60 * 1000;
 
+function matchesTransactionIdentity(
+  transaction: MomoTransaction,
+  candidate: { type: TransactionType; customerPhone: string; amountPesewas: number; provider: string }
+): boolean {
+  const candidatePhone = normalizeCustomerNumber(candidate.customerPhone);
+  return (!candidatePhone || normalizeCustomerNumber(transaction.customerPhone) === candidatePhone) &&
+    transaction.amountPesewas === candidate.amountPesewas &&
+    transaction.provider.trim().toLowerCase() === candidate.provider.trim().toLowerCase() &&
+    transaction.status === 'SUCCESSFUL';
+}
+
 function matchesRecentTransaction(
   transaction: MomoTransaction,
   candidate: { type: TransactionType; customerPhone: string; amountPesewas: number; provider: string }
 ): boolean {
   const createdAt = Date.parse(transaction.createdAt);
-  const candidatePhone = normalizeCustomerNumber(candidate.customerPhone);
-  return transaction.transactionType === candidate.type &&
-    (!candidatePhone || normalizeCustomerNumber(transaction.customerPhone) === candidatePhone) &&
-    transaction.amountPesewas === candidate.amountPesewas &&
-    transaction.provider.trim().toLowerCase() === candidate.provider.trim().toLowerCase() &&
-    transaction.status === 'SUCCESSFUL' &&
+  return matchesTransactionIdentity(transaction, candidate) &&
     Number.isFinite(createdAt) &&
     Math.abs(Date.now() - createdAt) <= TRANSACTION_CORRELATION_WINDOW_MS;
 }
@@ -112,13 +118,61 @@ export class MomoDatabaseManager {
       throw new Error('Stored records have an invalid format; data was not reset.');
     }
     candidate.settings = Object.fromEntries(Object.entries(candidate.settings).map(([key, value]) => [key, String(value)]));
-    if (!loaded || migrated) await persistence.save(candidate);
     this.state = candidate;
+    const repairedDuplicates = this.mergePersistedSmsCarrierDuplicates();
+    if (!loaded || migrated || repairedDuplicates) await persistence.save(this.state);
     this.persistence = persistence;
     // Remove the legacy copy only after SQLite has committed its replacement.
     if (migrated) {
       try { legacyStorage?.removeItem(this.storageKey); } catch { /* SQLite is authoritative; leave the old copy if cleanup is unavailable. */ }
     }
+  }
+
+  private mergePersistedSmsCarrierDuplicates(): boolean {
+    let changed = false;
+    const smsTransactions = this.state.transactions.filter(transaction =>
+      transaction.source === 'SMS' && !!transaction.externalTransactionId
+    );
+
+    for (const sms of smsTransactions) {
+      const smsPhone = normalizeCustomerNumber(sms.customerPhone);
+      const smsTime = Date.parse(sms.createdAt);
+      const candidates = this.state.transactions.filter(transaction => {
+        if (transaction.source === 'SMS' || transaction.externalTransactionId) return false;
+        if (!matchesTransactionIdentity(transaction, {
+          type: sms.transactionType,
+          customerPhone: smsPhone || '',
+          amountPesewas: sms.amountPesewas,
+          provider: sms.provider
+        })) return false;
+        const transactionTime = Date.parse(transaction.createdAt);
+        return Number.isFinite(smsTime) && Number.isFinite(transactionTime) &&
+          Math.abs(smsTime - transactionTime) <= TRANSACTION_CORRELATION_WINDOW_MS;
+      });
+      const sameType = candidates.filter(transaction => transaction.transactionType === sms.transactionType);
+      const matches = sameType.length ? sameType : candidates;
+      if (matches.length !== 1) continue;
+
+      const duplicate = matches[0];
+      const smsReference = sms.reference;
+      const balance = this.getBalance();
+      this.state.settings.physical_cash_pesewas =
+        (balance.cashPesewas - this.transactionCashEffect(duplicate)).toString();
+      this.state.settings.momo_float_pesewas =
+        (balance.floatPesewas - this.transactionFloatEffect(duplicate)).toString();
+      sms.reference = duplicate.reference;
+      if (duplicate.ussdReference) sms.ussdReference = duplicate.ussdReference;
+      sms.updatedAt = new Date().toISOString();
+      this.state.transactions = this.state.transactions.filter(transaction => transaction !== duplicate);
+      this.state.ledger = this.state.ledger.filter(entry => entry.reference !== duplicate.reference);
+      for (const entry of this.state.ledger) {
+        if (entry.reference === smsReference) entry.reference = duplicate.reference;
+      }
+      this.rememberReference(duplicate.reference);
+      changed = true;
+    }
+
+    return changed;
   }
 
   private perform<T>(operation: () => T): Promise<T> {
@@ -295,6 +349,7 @@ export class MomoDatabaseManager {
     walletBalancePesewas?: number;
     rawSmsBody?: string;
     notes?: string;
+    reference?: string;
   }): Promise<{ success: boolean; duplicate?: boolean; transaction?: MomoTransaction; error?: string }> {
     return this.perform(() => {
       const extId = params.externalTransactionId.trim();
@@ -303,15 +358,29 @@ export class MomoDatabaseManager {
         t => t.externalTransactionId && t.externalTransactionId.toLowerCase() === extId.toLowerCase()
       );
       if (existing) {
+        if (this.mergePersistedSmsCarrierDuplicates()) {
+          return { success: true, duplicate: true, transaction: existing };
+        }
         return { success: false, duplicate: true, transaction: existing, error: `Transaction ${extId} already recorded.` };
       }
       const customerPhone = normalizeCustomerNumber(params.customerPhone) || '';
-      const carrierMatches = [...this.state.transactions].reverse().filter(transaction =>
+      const candidate = { ...params, customerPhone };
+      const transactionByReference = params.reference
+        ? this.state.transactions.find(transaction =>
+          transaction.reference === params.reference &&
+          transaction.source !== 'SMS' &&
+          !transaction.externalTransactionId &&
+          matchesTransactionIdentity(transaction, candidate)
+        )
+        : undefined;
+      const carrierMatches = transactionByReference ? [] : [...this.state.transactions].reverse().filter(transaction =>
         transaction.source !== 'SMS' &&
         !transaction.externalTransactionId &&
-        matchesRecentTransaction(transaction, { ...params, customerPhone })
+        matchesRecentTransaction(transaction, candidate)
       );
-      const carrierTransaction = carrierMatches.length === 1 ? carrierMatches[0] : undefined;
+      const sameTypeMatches = carrierMatches.filter(transaction => transaction.transactionType === params.type);
+      const preferredMatches = sameTypeMatches.length ? sameTypeMatches : carrierMatches;
+      const carrierTransaction = transactionByReference || (preferredMatches.length === 1 ? preferredMatches[0] : undefined);
       if (carrierTransaction) {
         if (customerPhone) carrierTransaction.customerPhone = customerPhone;
         if (params.customerName) carrierTransaction.customerName = params.customerName;
@@ -338,6 +407,7 @@ export class MomoDatabaseManager {
         smsDate: params.smsDate,
         smsTime: params.smsTime,
         walletBalancePesewas: params.walletBalancePesewas,
+        explicitReference: params.reference,
         networkLabel: params.networkLabel,
         smsTransactionLabel: params.smsTransactionLabel,
         rawSmsBody: params.rawSmsBody
@@ -396,17 +466,36 @@ export class MomoDatabaseManager {
     const ref = explicitReference || this.createReference();
 
     // Duplicate reference check
-    if (this.state.transactions.some(t => t.reference === ref)) {
+    const existingReference = this.state.transactions.find(transaction => transaction.reference === ref);
+    if (existingReference) {
+      if (existingReference.source === 'SMS' &&
+          matchesTransactionIdentity(existingReference, { type, customerPhone, amountPesewas, provider })) {
+        if (ussdReference) existingReference.ussdReference = ussdReference;
+        if (notes) existingReference.notes = notes;
+        existingReference.updatedAt = new Date().toISOString();
+        return { success: true, transaction: existingReference };
+      }
       return { success: false, error: `Duplicate reference detected: ${ref}` };
     }
 
     const nowIso = new Date().toISOString();
-    const matchingSmsTransaction = explicitReference && status === 'SUCCESSFUL' && customerPhone
-      ? [...this.state.transactions].reverse().find(transaction =>
+    const candidate = { type, customerPhone, amountPesewas, provider };
+    const smsByReference = explicitReference
+      ? this.state.transactions.find(transaction =>
+        transaction.reference === explicitReference &&
         transaction.source === 'SMS' &&
-        matchesRecentTransaction(transaction, { type, customerPhone, amountPesewas, provider })
+        matchesTransactionIdentity(transaction, candidate)
       )
       : undefined;
+    const smsMatches = explicitReference && status === 'SUCCESSFUL' && customerPhone
+      ? [...this.state.transactions].reverse().filter(transaction =>
+        transaction.source === 'SMS' && matchesRecentTransaction(transaction, candidate)
+      )
+      : [];
+    const sameTypeSmsMatches = smsMatches.filter(transaction => transaction.transactionType === type);
+    const preferredSmsMatches = sameTypeSmsMatches.length ? sameTypeSmsMatches : smsMatches;
+    const matchingSmsTransaction = smsByReference ||
+      (preferredSmsMatches.length === 1 ? preferredSmsMatches[0] : undefined);
     if (matchingSmsTransaction) {
       const previousReference = matchingSmsTransaction.reference;
       matchingSmsTransaction.reference = ref;

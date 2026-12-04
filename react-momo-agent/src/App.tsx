@@ -124,8 +124,9 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     let alive = true;
     const syncQueued = () => {
       if (!SmsService.isAutoDetectEnabled()) return;
-      const customerPhone = pendingConfirmationRef.current?.phone || phoneInputRef.current;
-      void SmsService.drainPendingSms(db, customerPhone).then(result => {
+      const pending = pendingConfirmationRef.current;
+      const customerPhone = pending?.phone || phoneInputRef.current;
+      void SmsService.drainPendingSms(db, customerPhone, pending || undefined).then(result => {
         if (!alive || result.saved.length === 0) return;
         refreshData();
         const latest = result.saved[result.saved.length - 1];
@@ -139,8 +140,9 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     syncQueued();
     const listener = SmsService.onSmsReceived(msg => {
       if (!alive || !SmsService.isAutoDetectEnabled()) return;
-      const customerPhone = pendingConfirmationRef.current?.phone || phoneInputRef.current;
-      void SmsService.processMessage(db, msg, true, customerPhone).then(outcome => {
+      const pending = pendingConfirmationRef.current;
+      const customerPhone = pending?.phone || phoneInputRef.current;
+      void SmsService.processMessage(db, msg, true, customerPhone, pending || undefined).then(outcome => {
         void SmsService.acknowledgeIds([msg.id]);
         if (alive && outcome === 'saved') {
           refreshData();
@@ -440,7 +442,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       try { clearPending(localStorage); } catch { /* Startup ignores drafts already committed to SQLite. */ }
       setPendingConfirmation(null);
       refreshData();
-      if (status === 'SUCCESSFUL') {
+      const savedStatus = res.transaction?.status || status;
+      if (savedStatus === 'SUCCESSFUL') {
         clearTransactionForm();
         setNotesInput('');
         showToast(`✅ ${res.transaction?.transactionType} of ${pesewasToGhc(res.transaction?.amountPesewas || 0)} recorded!`);
@@ -450,7 +453,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           ? current : (pendingConfirmation.amountPesewas / 100).toFixed(2));
         setProviderInput(pendingConfirmation.provider as typeof providerInput);
         setNotesInput(pendingConfirmation.notes || '');
-        showToast(`⚠️ Transaction marked as ${status} (balances unchanged).`);
+        showToast(`⚠️ Transaction marked as ${savedStatus} (balances unchanged).`);
       }
     } else {
       showToast(`❌ Error: ${res.error}`);
