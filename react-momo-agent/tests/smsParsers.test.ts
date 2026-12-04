@@ -33,6 +33,13 @@ test('MobileMoney sender extracts agent cash-in and cash-out formats', () => {
   assert.equal(parsedIn.walletBalancePesewas, 184950);
 });
 
+test('wallet balance parsing keeps all digits in ungrouped thousands values', () => {
+  const sms = 'You have received GHS 1.00 from 0241234567. Transaction ID: M123456789. New wallet balance: GHS 3303.36.';
+  const parsed = parseMtnMomoSms('MobileMoney', sms);
+  assert.ok(parsed);
+  assert.equal(parsed.walletBalancePesewas, 330336);
+});
+
 test('parseMomoSms only records SMS from MobileMoney sender and ignores other senders', () => {
   const sms = 'You have received GHS 300.00 from 0209876543 - Kojo Antwi on 26/11/2026 at 4:33 PM. Transaction ID: TC99887766. New balance: GHS 1,450.00.';
   assert.equal(parseMomoSms('TelecelCash', sms), null);

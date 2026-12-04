@@ -16,7 +16,7 @@ export interface ParsedMomoSms {
 }
 
 const CURRENCY_RE = '(?:GHS|GH[₵¢c]|GHC)';
-const AMOUNT_NUM_RE = '([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)';
+const AMOUNT_NUM_RE = '((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]{1,2})?)(?![0-9,])';
 const PHONE_RE = /(?<![0-9])(?:\+?233|0)([235][0-9X*]{8})(?![0-9])/i;
 
 const IGNORE_PATTERNS = [
