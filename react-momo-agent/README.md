@@ -25,25 +25,20 @@ an Apple signing team and iPhone or simulator in Xcode and click Run.
 
 On first use, enter your company name, Ghana contact number, app password
 (8–128 characters), and repeat the password. Existing users sign in with their
-phone number and app password. Setup and sign-in work offline; all services are
-limited to Cash In (Deposit) until verified Premium payment. There is no free
-trial access. The top menu opens with its services disabled until payment. Internet
-is required only for payment. New members and reinstalled apps must make a new
-verified payment; billing sign-in alone never saves or unlocks old paid access.
-Verified paid expiry is saved for offline use. Existing records and balances are retained.
-Premium days belong only to this installation. Uninstalling or clearing app data
-starts Premium at zero, even when signing in with the same phone number. The Premium
-button starts MTN `*171#` cash-in using option 3, option 1, the company number
-0541021978 twice, and the current price from the server setting. Enter the MoMo PIN
-and approve the transfer yourself on the carrier prompt; the app never reads or saves
-the PIN. A completed carrier receipt and transaction ID are sent as a claim for manual
-company review. Premium remains locked until an admin independently verifies the
-transaction in the merchant records and approves it. Approval adds 30 days; early
-renewals keep unused local days and each approval counts once. The pre-payment
-“will be … continue?” prompt is not a receipt and never activates Premium.
-Only the installation that started the claim can receive the approved offline access.
-Existing pending Paystack checkouts from older app versions can still be completed.
-The app password remains solely the local record sign-in.
+phone number and app password. Registration, sign-in, records, balances, and
+settings are local and do not require an internet connection. There is no server
+account, cross-device synchronization, or remote password recovery. A forgotten
+app password or cleared app data cannot be recovered online.
+
+All services except Cash In (Deposit) require locally activated Premium. There is
+no free trial. On Android, Premium costs GH₵5.50 for 30 days. Tap **Pay with MTN**
+to start MTN `*171#` cash-in to 0541021978; check the recipient name on the carrier
+prompt, enter your MoMo PIN, and approve the transfer yourself. The app never reads
+or saves the PIN. Premium activates locally after the official MobileMoney SMS
+confirms the exact amount and recipient name. No transaction ID entry, internet,
+or server approval is required. SMS permission and cellular service are needed for
+automatic confirmation. Early renewals preserve unused days. Premium access belongs
+to this installation; uninstalling or clearing app data resets it to zero.
 
 The app password is separate from your carrier MoMo PIN. Settings lets you edit
 the company name, contact number, and optional company address. Editing the

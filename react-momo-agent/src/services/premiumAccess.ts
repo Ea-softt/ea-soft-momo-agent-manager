@@ -9,7 +9,7 @@ export interface PremiumAccess {
   pricePesewas: number;
   currency: 'GHS';
   periodDays: number;
-  /** A single verified receipt, never an account-wide server balance. */
+  /** A local payment receipt applied once on this installation. */
   paymentReference?: string;
 }
 export function premiumRemaining(access: PremiumAccess, checkedAt: number, monotonicNow: number): number {

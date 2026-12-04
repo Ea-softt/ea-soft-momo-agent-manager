@@ -22,6 +22,5 @@ dist/
 release/
 *.tsbuildinfo
 .gradle-cache/
-premium-server/data/
 *.sqlite-wal
 *.sqlite-shm

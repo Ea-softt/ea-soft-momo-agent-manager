@@ -12,8 +12,6 @@
     "build": "npm --prefix react-momo-agent run build",
     "test:ussd": "npm --prefix react-momo-agent run test:ussd",
     "test": "npm --prefix react-momo-agent test",
-    "premium:start": "npm --prefix premium-server start",
-    "premium:test": "npm --prefix premium-server test",
     "preview": "npm --prefix react-momo-agent run preview",
     "android": "npm --prefix react-momo-agent run android",
     "ios": "npm --prefix react-momo-agent run ios",

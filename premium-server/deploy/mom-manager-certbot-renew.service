@@ -1,9 +1,0 @@
-[Unit]
-Description=Renew mom-manager IP HTTPS certificate
-Wants=network-online.target
-After=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=/opt/mom-manager-certbot/bin/certbot renew --quiet
-TimeoutStartSec=300

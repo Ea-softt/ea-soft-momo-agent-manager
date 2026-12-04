@@ -7,8 +7,4 @@ object PremiumPaymentPolicy {
         require(receiptExpiry > MONTH) { "Invalid payment date" }
         return Math.addExact(maxOf(currentExpiry, receiptExpiry - MONTH), MONTH)
     }
-    fun referralExpiry(currentExpiry: Long, serverNow: Long): Long {
-        require(serverNow > 0) { "Invalid referral date" }
-        return Math.addExact(maxOf(currentExpiry, serverNow), 3L * 86_400_000)
-    }
 }

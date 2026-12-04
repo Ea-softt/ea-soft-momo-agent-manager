@@ -1,17 +1,9 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^[A-Za-z0-9_.-]+$')]
-    [string]$SshUser = 'root',
-    [ValidatePattern('^[A-Za-z0-9.-]+$')]
-    [string]$Server = '104.248.239.23',
-    [ValidatePattern('^/[A-Za-z0-9/_-]+$')]
-    [string]$ServerDirectory = '/var/www/mom-manager',
     [ValidateSet('debug', 'release', 'none')]
     [string]$AndroidBuild = 'debug',
     [switch]$SkipTests,
-    [switch]$SkipFrontend,
-    [switch]$SkipServer,
-    [switch]$LegacyPaymentsResolved
+    [switch]$SkipFrontend
 )
 
 $ErrorActionPreference = 'Stop'
@@ -56,12 +48,4 @@ if (-not $SkipFrontend) {
     }
 }
 
-if (-not $SkipServer) {
-    Step 'Updating backend on the server'
-    $backend = Join-Path $root 'premium-server\deploy\update-backend.ps1'
-    $arguments = @{ SshUser = $SshUser; Server = $Server; ServerDirectory = $ServerDirectory; ApplyUpdate = $true }
-    if ($LegacyPaymentsResolved) { $arguments.LegacyPaymentsResolved = $true }
-    & $backend @arguments
-}
-
-Step 'Done'
+Step 'Offline app update completed'

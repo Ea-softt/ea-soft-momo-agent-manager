@@ -56,20 +56,13 @@ class PremiumDatabase(private val appContext: Context) : SQLiteOpenHelper(appCon
         check(db.insertWithOnConflict("premium_access", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Could not save Premium access" }
     }
     private fun boot() = Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
-    @Synchronized fun hasPayment(phone: String, reference: String): Boolean =
-        readableDatabase.rawQuery("SELECT payload FROM premium_access WHERE phone=?", arrayOf(phone)).use { row ->
-            if (!row.moveToFirst()) false else {
-                val payments = PremiumCrypto.open(phone, row.getString(0)).optJSONArray("payments") ?: JSONArray()
-                (0 until payments.length()).any { payments.getString(it) == reference }
-            }
-        }
     @Synchronized fun applyPayment(phone: String, access: JSONObject): JSONObject {
         require(access.getString("phone") == phone) { "Premium account does not match this agent" }
         require(access.getString("currency") == "GHS" && access.getInt("periodDays") == 30) { "Invalid Premium access" }
         val trusted = access.getLong("serverNow")
         require(trusted > 0 && access.getLong("expiresAt") > 0 && access.getInt("pricePesewas") > 0) { "Invalid Premium dates" }
         val reference = access.optString("paymentReference")
-        require(access.getString("plan") == "PREMIUM" && Regex("EA-[a-f0-9]{36}").matches(reference)) { "A new verified payment is required" }
+        require(access.getString("plan") == "PREMIUM" && Regex("EA-[a-f0-9]{36}").matches(reference)) { "A new payment confirmation is required" }
         val current = load(phone)
         val db = writableDatabase
         db.beginTransaction()
@@ -114,44 +107,6 @@ class PremiumDatabase(private val appContext: Context) : SQLiteOpenHelper(appCon
             .put("periodDays", 30)
             .put("paymentReference", reference)
         return applyPayment(phone, access)
-    }
-    @Synchronized fun applyReferralRewards(phone: String, deviceHash: String, result: JSONObject): JSONObject? {
-        val serverNow = result.getLong("serverNow")
-        require(serverNow > 0 && result.getInt("pricePesewas") > 0) { "Invalid referral response" }
-        val current = load(phone)
-        val grants = result.getJSONArray("bonuses")
-        if (grants.length() == 0) return current
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            val record = db.rawQuery("SELECT payload FROM premium_access WHERE phone=?", arrayOf(phone)).use { row ->
-                if (row.moveToFirst()) PremiumCrypto.open(phone, row.getString(0)) else JSONObject()
-            }
-            val bonuses = record.optJSONArray("bonuses") ?: JSONArray()
-            val applied = (0 until bonuses.length()).map { bonuses.getString(it) }.toMutableSet()
-            val now = maxOf(serverNow, current?.optLong("serverNow") ?: 0L)
-            var expiry = current?.getLong("expiresAt") ?: 0L
-            var changed = false
-            for (index in 0 until grants.length()) {
-                val grant = grants.getJSONObject(index)
-                val id = grant.getString("id")
-                require(Regex("REF-[a-f0-9]{32}").matches(id) && grant.getString("phone") == phone && grant.getString("deviceHash") == deviceHash && grant.getInt("days") == 3) { "Invalid referral reward" }
-                if (applied.add(id)) {
-                    expiry = PremiumPaymentPolicy.referralExpiry(expiry, now)
-                    bonuses.put(id); changed = true
-                }
-            }
-            if (!changed) { db.setTransactionSuccessful(); return current }
-            val access = current?.let { JSONObject(it.toString()) } ?: JSONObject().put("phone", phone)
-                .put("trialEndsAt", now).put("plan", "PREMIUM").put("currency", "GHS").put("periodDays", 30)
-                .put("pricePesewas", result.getInt("pricePesewas"))
-            access.put("serverNow", now).put("expiresAt", expiry).put("plan", "PREMIUM")
-                .put("active", expiry > now).put("reminder", expiry - now in 1..(5L * 86_400_000))
-            record.put("access", access).put("bonuses", bonuses).put("trusted", now)
-                .put("wall", System.currentTimeMillis()).put("elapsed", SystemClock.elapsedRealtime()).put("boot", boot())
-            write(db, phone, record)
-            db.setTransactionSuccessful(); return access
-        } finally { db.endTransaction() }
     }
     @Synchronized fun load(phone: String): JSONObject? {
         val db = writableDatabase

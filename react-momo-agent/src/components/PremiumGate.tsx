@@ -1,21 +1,14 @@
 ﻿import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { PremiumService, premiumConfigured, premiumRemaining, PremiumError, type PremiumAccess } from '../services/PremiumService';
+import { PremiumService, premiumRemaining, type PremiumAccess } from '../services/PremiumService';
 import { PremiumContext } from '../services/PremiumContext';
 import { hasPaidAccess } from '../services/premiumAccess';
-import { isPurchaseSession } from '../services/paymentCapability';
-import { watchPaymentConfirmation } from '../services/paymentConfirmation';
-import { AdminService, appRequest } from '../services/AdminService';
-import { db } from '../database/database';
-import { ReferralService } from '../services/ReferralService';
 import { SmsService } from '../services/SmsService';
 import { UssdService } from '../services/UssdService';
 
 const DAY = 86_400_000;
 const PAYMENT_MONITOR_MS = 10 * 60_000;
 const DEFAULT_PREMIUM_PRICE_PESEWAS = 550;
-const PREMIUM_PRICE_KEY = 'momo_premium_price_pesewas_v1';
-type PendingPurchase = { kind: 'mtn'; pricePesewas: number; recipient: string; startedAtMs: number; recordReference: string }
-  | { kind: 'paystack'; purchaseToken: string; url: string };
+type PendingPurchase = { kind: 'mtn'; pricePesewas: number; recipient: string; startedAtMs: number; recordReference: string };
 function pendingPurchase(value: unknown): PendingPurchase | null {
   if (!value || typeof value !== 'object') return null;
   const candidate = value as Record<string, unknown>;
@@ -31,8 +24,6 @@ function pendingPurchase(value: unknown): PendingPurchase | null {
       startedAtMs: candidate.startedAtMs,
       recordReference: candidate.recordReference
     };
-  if (isPurchaseSession(candidate.purchaseToken) && typeof candidate.url === 'string')
-    return { kind: 'paystack', purchaseToken: candidate.purchaseToken, url: candidate.url };
   return null;
 }
 function newRecordReference() {
@@ -46,7 +37,11 @@ export function PremiumGate({ phone, onSignOut, children }: {
   const pendingKey = `momo_direct_purchase:${phone}`;
   const [pending, setPending] = useState<PendingPurchase | null>(() => {
     try {
-      return pendingPurchase(JSON.parse(localStorage.getItem(pendingKey) || 'null'));
+      const saved = localStorage.getItem(pendingKey);
+      const purchase = pendingPurchase(JSON.parse(saved || 'null'));
+      if (saved && !purchase) localStorage.removeItem(pendingKey);
+      localStorage.removeItem('momo_premium_price_pesewas_v1');
+      return purchase;
     } catch { return null; }
   });
   const [access, setAccess] = useState<PremiumAccess | null>(null);
@@ -56,16 +51,9 @@ export function PremiumGate({ phone, onSignOut, children }: {
   const [error, setError] = useState('');
   const [paymentMessage, setPaymentMessage] = useState('');
   const [paymentRestartAvailable, setPaymentRestartAvailable] = useState(false);
-  const [currentPrice, setCurrentPrice] = useState<number>(() => {
-    try {
-      const cached = Number(localStorage.getItem(PREMIUM_PRICE_KEY));
-      return Number.isSafeInteger(cached) && cached > 0 ? cached : DEFAULT_PREMIUM_PRICE_PESEWAS;
-    } catch { return DEFAULT_PREMIUM_PRICE_PESEWAS; }
-  });
   const [monitoringPayment, setMonitoringPayment] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const mounted = useRef(true);
-  const inFlight = useRef(false);
   const offlineCheckRunning = useRef(false);
   const checkedSmsIds = useRef(new Set<string>());
   const monitorUntil = useRef(0);
@@ -82,35 +70,6 @@ export function PremiumGate({ phone, onSignOut, children }: {
       const cached = await PremiumService.offlineAccess(phone);
       if (cached) await apply(cached, revision);
     } catch { /* Missing access keeps services locked; payment remains available. */ }
-  };
-  const verify = async () => {
-    if (!pending || pending.kind !== 'paystack' || inFlight.current) return;
-    inFlight.current = true;
-    if (mounted.current) { setChecking(true); setError(''); }
-    try {
-      const paid = await PremiumService.verifyPurchase(phone, pending.purchaseToken);
-      if (!paid) {
-        if (mounted.current) setPaymentMessage('Waiting for Paystack to confirm payment.');
-        return;
-      }
-      accessRevision.current++;
-      await apply(paid);
-      localStorage.removeItem(pendingKey);
-      if (mounted.current) { setPending(null); setChecking(false); setError(''); setPaymentMessage('Premium is active for 30 days.'); }
-      try {
-        const rewarded = await PremiumService.syncReferralRewards(phone);
-        if (rewarded) { accessRevision.current++; await apply(rewarded); }
-      } catch { /* The saved bonus is retried on the next online sync. */ }
-    } catch (cause) {
-      if (cause instanceof PremiumError && [403, 410].includes(cause.status)) {
-        localStorage.removeItem(pendingKey);
-        if (mounted.current) { setPending(null); setChecking(false); }
-      }
-      if (mounted.current) setError(cause instanceof Error ? cause.message : 'Connect to the internet to confirm payment.');
-    } finally {
-      inFlight.current = false;
-      if (mounted.current) setChecking(false);
-    }
   };
   const checkOfflinePayment = async (purchase: Extract<PendingPurchase, { kind: 'mtn' }>) => {
     if (offlineCheckRunning.current) return;
@@ -137,10 +96,6 @@ export function PremiumGate({ phone, onSignOut, children }: {
           setError('');
           setPaymentMessage('Payment confirmed. Premium is active for 30 days.');
         }
-        try {
-          const rewarded = await PremiumService.syncReferralRewards(phone);
-          if (rewarded) { accessRevision.current++; await apply(rewarded); }
-        } catch { /* The saved bonus is retried on the next online sync. */ }
         return;
       }
       const carrierResult = await UssdService.getStatus();
@@ -165,54 +120,11 @@ export function PremiumGate({ phone, onSignOut, children }: {
     }
   };
   useEffect(() => {
-    let alive = true, reporting = false;
-    const sync = async () => {
-      if (!premiumConfigured || reporting || document.visibilityState === 'hidden') return;
-      reporting = true;
-      try {
-        const config = await AdminService.config();
-        if (!alive) return;
-        if (Number.isSafeInteger(config.pricePesewas) && config.pricePesewas > 0) {
-          setCurrentPrice(config.pricePesewas);
-          localStorage.setItem(PREMIUM_PRICE_KEY, String(config.pricePesewas));
-        }
-        if (config.referralsEnabled) {
-          try {
-            await ReferralService.register(phone);
-            if (!inFlight.current) {
-              const rewarded = await PremiumService.syncReferralRewards(phone);
-              if (alive && rewarded) { accessRevision.current++; await apply(rewarded); }
-            }
-          } catch (cause) {
-            if (cause instanceof Error && /referral code was not found/i.test(cause.message)) ReferralService.discardPending(phone);
-            // Do not register a new user's device as an existing user before their code is accepted.
-            else if (ReferralService.pendingCode(phone) !== null) return;
-          }
-        }
-        if (!config.referralsEnabled && ReferralService.pendingCode(phone)) return;
-        if (config.reportingEnabled) {
-          const deviceId = await PremiumService.deviceIdentity();
-          const localAccess = await PremiumService.offlineAccess(phone);
-          const premiumRemainingMs = localAccess?.plan === 'PREMIUM' ? Math.max(0, Math.floor(localAccess.expiresAt - localAccess.serverNow)) : 0;
-          const settings = db.getSettings();
-          if (alive) await appRequest('/app/heartbeat', { phone, deviceId, companyName: settings.companyName, email: settings.email, premiumRemainingMs });
-        }
-      } catch { /* Reporting must never prevent offline sign-in or transactions. */ }
-      finally { reporting = false; }
-    };
-    void sync();
-    const timer = window.setInterval(() => void sync(), 5 * 60_000);
-    const visible = () => { if (document.visibilityState === 'visible') void sync(); };
-    document.addEventListener('visibilitychange', visible);
-    const resume = PremiumService.onResume(visible).catch(() => null);
-    return () => { alive = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', visible); void resume.then(listener => listener?.remove()); };
-  }, [phone]);
-  useEffect(() => {
     mounted.current = true;
     void readLocal();
-    const timer = window.setInterval(() => { if (!inFlight.current) void readLocal(); }, 60_000);
+    const timer = window.setInterval(() => void readLocal(), 60_000);
     const resume = () => {
-      if (document.visibilityState === 'visible' && !inFlight.current) void readLocal();
+      if (document.visibilityState === 'visible') void readLocal();
     };
     document.addEventListener('visibilitychange', resume);
     return () => { mounted.current = false; clearInterval(timer); document.removeEventListener('visibilitychange', resume); };
@@ -224,21 +136,6 @@ export function PremiumGate({ phone, onSignOut, children }: {
     }).catch(() => { if (mounted.current) setRemaining(0); }), 1000);
     return () => clearInterval(timer);
   }, [access]);
-  useEffect(() => {
-    if (!pending || pending.kind !== 'paystack') return;
-    return watchPaymentConfirmation(verify, {
-      isVisible: () => document.visibilityState === 'visible',
-      onVisible: callback => {
-        document.addEventListener('visibilitychange', callback);
-        return () => document.removeEventListener('visibilitychange', callback);
-      },
-      onResume: PremiumService.onResume,
-      every: (callback, milliseconds) => {
-        const timer = window.setInterval(callback, milliseconds);
-        return () => window.clearInterval(timer);
-      }
-    });
-  }, [phone, pending]);
   useEffect(() => {
     if (!monitoringPayment || pending?.kind !== 'mtn') return;
     const check = () => {
@@ -261,10 +158,6 @@ export function PremiumGate({ phone, onSignOut, children }: {
     if (busy) return;
     setBusy(true); setError(''); setPaymentMessage('');
     try {
-      if (pending?.kind === 'paystack') {
-        await PremiumService.openPurchase(pending.url);
-        return;
-      }
       if (pending?.kind === 'mtn') {
         checkedSmsIds.current.clear();
         monitorUntil.current = Date.now() + PAYMENT_MONITOR_MS;
@@ -287,7 +180,7 @@ export function PremiumGate({ phone, onSignOut, children }: {
       await SmsService.scanRecentMessages(1);
       const purchase: PendingPurchase = {
         kind: 'mtn',
-        pricePesewas: currentPrice,
+        pricePesewas: DEFAULT_PREMIUM_PRICE_PESEWAS,
         recipient: '0541021978',
         startedAtMs: Date.now(),
         recordReference: newRecordReference()
@@ -341,7 +234,7 @@ export function PremiumGate({ phone, onSignOut, children }: {
     }
   };
   const active = hasPaidAccess(access, remaining);
-  const pricePesewas = pending?.kind === 'mtn' ? pending.pricePesewas : currentPrice;
+  const pricePesewas = pending?.pricePesewas ?? DEFAULT_PREMIUM_PRICE_PESEWAS;
   const price = `GHS ${(pricePesewas / 100).toFixed(2)}`;
   return <PremiumContext.Provider value={active}>
     <div className="premium-content">
@@ -357,7 +250,7 @@ export function PremiumGate({ phone, onSignOut, children }: {
           }}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
         </div>
         <button disabled={busy || checking} onClick={() => void pay()}>
-          {busy ? 'Starting MTN…' : checking ? 'Checking MTN SMS…' : pending?.kind === 'mtn' ? 'Check MTN payment' : pending?.kind === 'paystack' ? 'Continue previous Paystack payment' : `${active ? 'Renew with MTN' : 'Pay with MTN'} ${price}`}
+          {busy ? 'Starting MTN…' : checking ? 'Checking MTN SMS…' : pending ? 'Check MTN payment' : `${active ? 'Renew with MTN' : 'Pay with MTN'} ${price}`}
         </button>
         {checking && <span role="status">Checking for a matching MTN confirmation SMS…</span>}
         {!checking && !error && paymentMessage && <span role="status">{paymentMessage}</span>}

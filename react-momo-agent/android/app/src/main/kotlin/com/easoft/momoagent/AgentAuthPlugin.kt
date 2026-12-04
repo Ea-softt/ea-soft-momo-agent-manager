@@ -2,14 +2,11 @@ package com.easoft.momoagent
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Telephony
-import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -29,8 +26,6 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import javax.net.ssl.HttpsURLConnection
-import java.net.URL
 import org.json.JSONObject
 
 /** Credentials are private device settings, separate from financial backups. */
@@ -44,20 +39,8 @@ class AgentAuthPlugin : Plugin() {
     private val keyAlias = "easoft_agent_biometric_v1"
     private val token = "EA-SOFT-AGENT-LOGIN-V1".toByteArray(Charsets.UTF_8)
     override fun load() { credentials = context.getSharedPreferences("agent_credentials", Context.MODE_PRIVATE) }
-    override fun handleOnResume() {
-        super.handleOnResume()
-        notifyListeners("appResumed", JSObject())
-    }
     private fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
     private fun decode(value: String) = Base64.decode(value, Base64.NO_WRAP)
-    @Synchronized private fun installationDeviceId(): String {
-        val installationId = credentials.getString("premium_installation_id", null) ?: run {
-            val value = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
-            check(credentials.edit().putString("premium_installation_id", value).commit()) { "Could not save installation identity" }
-            value
-        }
-        return AgentDeviceIdentity.installationFingerprint(Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID), context.packageName, installationId)
-    }
     private fun configured() = credentials.contains("hash")
     private fun available() = BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
     private fun snapshot(): JSObject {
@@ -77,95 +60,6 @@ class AgentAuthPlugin : Plugin() {
     @PluginMethod fun getPremiumClock(call: PluginCall) {
         call.resolve(JSObject().put("milliseconds", SystemClock.elapsedRealtime()))
     }
-    @PluginMethod fun getPremiumDeviceIdentity(call: PluginCall) {
-        try {
-            AgentAuthSession.requireUnlocked()
-            call.resolve(JSObject().put("deviceId", installationDeviceId()))
-        } catch (e: Exception) { call.reject(e.message ?: "Could not identify this phone for activation", e) }
-    }
-    @PluginMethod fun getRecoveryDeviceIdentity(call: PluginCall) {
-        try {
-            call.resolve(JSObject().put("deviceId", installationDeviceId()))
-        } catch (e: Exception) { call.reject(e.message ?: "Could not identify this recovery phone", e) }
-    }
-    @PluginMethod fun openRecoveryCheckout(call: PluginCall) {
-        try {
-            val uri = Uri.parse(call.getString("url") ?: "")
-            require(uri.scheme == "https" && uri.host == "checkout.paystack.com") { "Invalid recovery payment address" }
-            activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
-            call.resolve()
-        } catch (e: Exception) { call.reject(e.message ?: "Could not open recovery payment", e) }
-    }
-    private class PaymentRequestException(val status: Int, message: String) : IllegalStateException(message)
-    private fun paymentFailure(e: Exception, fallback: String) =
-        if (e is java.io.IOException) "Internet connection needed to perform this task." else e.message ?: fallback
-    private fun paymentCapability(value: String) = value.length <= 2048 && Regex("v1\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]{43}").matches(value)
-    private fun paymentRequest(server: String, path: String, body: JSONObject): JSONObject {
-        require(server == "https://104.248.239.23/premium") { "Use the configured recovery billing server" }
-        val connection = URL("$server$path").openConnection() as HttpsURLConnection
-        return try {
-            connection.requestMethod = "POST"; connection.doOutput = true; connection.instanceFollowRedirects = false
-            connection.connectTimeout = 20_000; connection.readTimeout = 20_000
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader()?.use { JSONObject(it.readText()) } ?: error("Recovery server returned no result")
-            if (code != 200) throw PaymentRequestException(code, response.optString("error", "Payment could not be verified"))
-            response
-        } finally { connection.disconnect() }
-    }
-    @PluginMethod fun startPaidRecovery(call: PluginCall) {
-        worker.execute {
-            try {
-                val server = call.getString("server") ?: ""
-                val phone = call.getString("phone") ?: ""
-                require(configured() && credentials.getString("phone", "") == phone) { "Use this phone's saved sign-in number" }
-                val deviceId = installationDeviceId()
-                val result = paymentRequest(server, "/recovery/start", JSONObject().put("phone", phone).put("deviceId", deviceId).put("email", call.getString("email") ?: ""))
-                call.resolve(JSObject(result.toString()))
-            } catch (e: Exception) { call.reject(paymentFailure(e, "Could not start paid recovery"), e) }
-        }
-    }
-    @PluginMethod fun completePaidRecovery(call: PluginCall) {
-        worker.execute {
-            try {
-                check(!UssdSession.observing) { "Finish the carrier transaction before resetting sign-in" }
-                val server = call.getString("server") ?: ""
-                // Locked callers cannot choose a server that fabricates a paid recovery response.
-                require(server == "https://104.248.239.23/premium") { "Use the configured recovery billing server" }
-                val phone = call.getString("phone") ?: ""
-                val password = call.getString("newPassword") ?: ""
-                val recoveryToken = call.getString("recoveryToken") ?: ""
-                require(Regex("0[0-9]{9}").matches(phone) && password.length in 8..128) { "Enter your account phone and a new password of 8 to 128 characters" }
-                require(configured() && credentials.getString("phone", "") == phone) { "Recovery must use this phone's saved sign-in number" }
-                require(paymentCapability(recoveryToken)) { "Invalid recovery request" }
-                val deviceId = installationDeviceId()
-                val result = paymentRequest(server, "/recovery/complete", JSONObject().put("phone", phone).put("deviceId", deviceId).put("recoveryToken", recoveryToken))
-                check(result.optBoolean("recovered") && result.optBoolean("paid")) { "Recovery payment was not verified" }
-                val access = result.getJSONObject("access")
-                require(access.getString("phone") == phone && access.getBoolean("active")) { "Recovery access does not match this account" }
-                val reference = access.getString("paymentReference")
-                val sameRecovery = credentials.getString("last_recovery_reference", "") == reference
-                val passwordMatches = sameRecovery && AgentPassword.matches(password, decode(credentials.getString("salt", "") ?: ""),
-                    credentials.getString("algorithm", "") ?: "", decode(credentials.getString("hash", "") ?: ""))
-                val alreadyApplied = PremiumDatabase(context).use { it.hasPayment(phone, reference) }
-                check(PaidRecoveryPolicy.canComplete(alreadyApplied, sameRecovery, passwordMatches)) { "This recovery payment has already been used. Sign in with the recovered password or make a new recovery payment." }
-                val salt = ByteArray(32).also { SecureRandom().nextBytes(it) }
-                val algorithm = if (Build.VERSION.SDK_INT >= 26) "PBKDF2WithHmacSHA256" else "PBKDF2WithHmacSHA1"
-                val hash = AgentPassword.hash(password, salt, algorithm)
-                check(credentials.edit().putString("phone", phone).putString("salt", encode(salt)).putString("algorithm", algorithm).putString("hash", encode(hash))
-                    .remove("failures").remove("blocked_until").remove("biometric_token").remove("biometric_iv")
-                    .putString("last_recovery_reference", reference)
-                    .remove("premium_server").remove("premium_phone").remove("premium_token").remove("premium_device_bound").remove("premium_device_binding_version")
-                    .commit()) { "Could not save recovered login; retry with the same password" }
-                runCatching { keyStore().deleteEntry(keyAlias) }
-                PremiumDatabase(context).use { it.applyPayment(phone, access) }
-                AgentAuthSession.unlock()
-                call.resolve(snapshot())
-            } catch (e: Exception) { call.reject(paymentFailure(e, "Recovery failed; your records were not reset"), e) }
-        }
-    }
     @PluginMethod fun loadPremiumAccess(call: PluginCall) {
         worker.execute {
             try {
@@ -174,64 +68,6 @@ class AgentAuthPlugin : Plugin() {
                 val access = PremiumDatabase(context).use { it.load(phone) }
                 call.resolve(JSObject().put("access", access ?: org.json.JSONObject.NULL))
             } catch (e: Exception) { call.reject(e.message ?: "Could not read offline Premium access", e) }
-        }
-    }
-    @PluginMethod fun confirmPremiumPurchase(call: PluginCall) {
-        worker.execute {
-            try {
-                AgentAuthSession.requireUnlocked()
-                val phone = call.getString("phone") ?: ""
-                require(credentials.getString("phone", "") == phone) { "Use this phone's sign-in number" }
-                val purchaseToken = call.getString("purchaseToken") ?: ""
-                require(PremiumCheckoutSession.isValid(purchaseToken)) { "Invalid payment session" }
-                val result = paymentRequest(call.getString("server") ?: "", "/purchase/verify",
-                    JSONObject().put("phone", phone).put("deviceId", installationDeviceId()).put("purchaseToken", purchaseToken))
-                if (result.optBoolean("paid")) {
-                    val access = result.getJSONObject("access")
-                    require(access.getString("phone") == phone && access.getBoolean("active")) { "Payment access does not match this installation" }
-                    if (PremiumCheckoutSession.isLegacy(purchaseToken)) {
-                        // The legacy API still verifies this specific purchase against Paystack.
-                        // Its response contains an account balance; apply exactly one local month instead.
-                        access.put("paymentReference", PremiumCheckoutSession.legacyReference(purchaseToken))
-                            .put("expiresAt", PremiumCheckoutSession.legacyExpiry(access.getLong("serverNow")))
-                            .put("reminder", false)
-                    }
-                    val saved = PremiumDatabase(context).use { it.applyPayment(phone, access) }
-                    result.put("access", saved)
-                }
-                call.resolve(JSObject(result.toString()))
-            } catch (e: Exception) {
-                call.reject(paymentFailure(e, "Could not verify payment"), if (e is PaymentRequestException) e.status.toString() else "502", e)
-            }
-        }
-    }
-    @PluginMethod fun confirmManualPremiumPurchase(call: PluginCall) {
-        worker.execute {
-            try {
-                AgentAuthSession.requireUnlocked()
-                val phone = call.getString("phone") ?: ""
-                require(credentials.getString("phone", "") == phone) { "Use this phone's sign-in number" }
-                val claimToken = call.getString("claimToken") ?: ""
-                require(Regex("[A-Za-z0-9_-]{43}").matches(claimToken)) { "Invalid payment claim" }
-                val result = paymentRequest(call.getString("server") ?: "", "/purchase/manual/status",
-                    JSONObject().put("phone", phone).put("deviceId", installationDeviceId()).put("claimToken", claimToken))
-                val status = result.getString("status")
-                require(status in setOf("started", "pending_review", "approved", "rejected", "expired")) { "Invalid payment review status" }
-                if (status == "approved") {
-                    val access = result.getJSONObject("access")
-                    require(access.getString("phone") == phone && access.getBoolean("active") &&
-                        access.getString("plan") == "PREMIUM" && access.getString("currency") == "GHS" &&
-                        access.getInt("periodDays") == 30 && access.getInt("pricePesewas") > 0 &&
-                        Regex("EA-[a-f0-9]{36}").matches(access.getString("paymentReference"))) {
-                        "Approved access does not match this installation"
-                    }
-                    val saved = PremiumDatabase(context).use { it.applyPayment(phone, access) }
-                    result.put("access", saved)
-                }
-                call.resolve(JSObject(result.toString()))
-            } catch (e: Exception) {
-                call.reject(paymentFailure(e, "Could not check payment review status"), if (e is PaymentRequestException) e.status.toString() else "502", e)
-            }
         }
     }
     @PluginMethod fun confirmOfflineMtnPremiumPayment(call: PluginCall) {
@@ -279,34 +115,6 @@ class AgentAuthPlugin : Plugin() {
                 call.reject(e.message ?: "Could not confirm the offline MTN payment", e)
             }
         }
-    }
-    @PluginMethod fun syncReferralRewards(call: PluginCall) {
-        worker.execute {
-            try {
-                AgentAuthSession.requireUnlocked()
-                val phone = credentials.getString("phone", "") ?: ""
-                require(call.getString("phone") == phone) { "Use this phone's sign-in number" }
-                val deviceId = installationDeviceId()
-                // Rewards are fetched natively from the fixed HTTPS gateway, never accepted from JavaScript.
-                val result = paymentRequest(call.getString("server") ?: "", "/referrals/rewards",
-                    JSONObject().put("phone", phone).put("deviceId", deviceId))
-                val deviceHash = MessageDigest.getInstance("SHA-256").digest(deviceId.toByteArray(Charsets.UTF_8))
-                    .joinToString("") { "%02x".format(it.toInt() and 255) }
-                require(result.getString("phone") == phone && result.getString("deviceHash") == deviceHash) { "Rewards belong to another installation" }
-                val saved = PremiumDatabase(context).use { it.applyReferralRewards(phone, deviceHash, result) }
-                call.resolve(JSObject().put("access", saved ?: JSONObject.NULL))
-            } catch (e: Exception) { call.reject(paymentFailure(e, "Could not check referral rewards"), e) }
-        }
-    }
-    @PluginMethod fun openPremiumCheckout(call: PluginCall) {
-        try {
-            AgentAuthSession.requireUnlocked()
-            val uri = Uri.parse(call.getString("url") ?: "")
-            require(uri.scheme == "https" && (uri.host == "checkout.paystack.com" ||
-                (uri.host == "paystack.com" && uri.path?.startsWith("/pay/") == true))) { "Invalid payment address" }
-            activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
-            call.resolve()
-        } catch (e: Exception) { call.reject(e.message ?: "Could not open the payment browser", e) }
     }
     @PluginMethod fun createAccount(call: PluginCall) {
         worker.execute {
