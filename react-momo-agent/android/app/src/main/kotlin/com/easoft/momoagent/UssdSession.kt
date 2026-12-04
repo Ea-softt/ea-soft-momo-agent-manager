@@ -56,6 +56,16 @@ object UssdSession {
     private val timeout = Runnable { pause("timed_out") }
 
     fun start(newSteps: List<UssdStep>, reference: String, customer: String, value: String) {
+        if (isPremiumPayment) {
+            val rec = recordReference
+            if (rec.isNotEmpty()) acknowledge(rec)
+            finish("stopped")
+        }
+        val savedRecord = receipts?.getString("record", "") ?: ""
+        val savedAction = receipts?.getString("serviceAction", "") ?: ""
+        if (savedAction == "PREMIUM_CASH_IN" && savedRecord.isNotEmpty()) {
+            acknowledge(savedRecord)
+        }
         check(!observing) { "A USSD transaction is already running" }
         check(receipts?.getString("record", "").isNullOrEmpty()) { "Save the previous carrier result before starting another transaction" }
         recordReference = reference
@@ -73,6 +83,11 @@ object UssdSession {
     }
 
     fun startService(action: String, plan: AgentServicePlan, customer: String, value: String, reference: String = "") {
+        if (isPremiumPayment && action != "PREMIUM_CASH_IN") {
+            val rec = recordReference
+            if (rec.isNotEmpty()) acknowledge(rec)
+            finish("stopped")
+        }
         start(plan.steps, reference, customer, value)
         serviceAction = action
         if (plan.steps.isEmpty()) { referenceSubmitted = true; pause("awaiting_authorization") }
@@ -100,6 +115,7 @@ object UssdSession {
         recordReference = ""
         phone = ""
         amount = ""
+        serviceAction = ""
         referenceSubmitted = false
         authorizationSeen = false
         onChanged?.invoke()

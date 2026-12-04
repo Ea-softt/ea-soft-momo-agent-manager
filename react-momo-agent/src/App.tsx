@@ -275,7 +275,12 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       setStartingUssd(true);
       try {
         const readiness = await UssdService.getStatus();
-        if (readiness.recordReference && db.getAllTransactions().some(tx => tx.reference === readiness.recordReference)) await UssdService.acknowledgeResult(readiness.recordReference);
+        if (readiness.serviceAction === 'PREMIUM_CASH_IN' || (readiness.recordReference && !pendingConfirmation)) {
+          await UssdService.stop().catch(() => {});
+          if (readiness.recordReference) await UssdService.acknowledgeResult(readiness.recordReference).catch(() => {});
+        } else if (readiness.recordReference && db.getAllTransactions().some(tx => tx.reference === readiness.recordReference)) {
+          await UssdService.acknowledgeResult(readiness.recordReference).catch(() => {});
+        }
         if (!readiness.accessibilityEnabled) {
           await UssdService.openSettings();
           showToast('Enable MoMo Agent Manager USSD assistance once, then return and start the transaction.');
@@ -349,7 +354,12 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     startingRef.current = true; setStartingUssd(true);
     try {
       const readiness = await UssdService.getStatus();
-      if (readiness.recordReference && db.getAllTransactions().some(tx => tx.reference === readiness.recordReference)) await UssdService.acknowledgeResult(readiness.recordReference);
+      if (readiness.serviceAction === 'PREMIUM_CASH_IN' || (readiness.recordReference && !pendingConfirmation)) {
+        await UssdService.stop().catch(() => {});
+        if (readiness.recordReference) await UssdService.acknowledgeResult(readiness.recordReference).catch(() => {});
+      } else if (readiness.recordReference && db.getAllTransactions().some(tx => tx.reference === readiness.recordReference)) {
+        await UssdService.acknowledgeResult(readiness.recordReference).catch(() => {});
+      }
       const reference = await db.reserveReference();
       const pending: PendingTransaction = { type: action, phone, amountPesewas: ghcInputToPesewas(amount), provider: network, reference,
         ...(action === 'PAY_TO_AGENT' ? { ussdReference: phone.slice(-4) } : {}), ussdStarted: true };

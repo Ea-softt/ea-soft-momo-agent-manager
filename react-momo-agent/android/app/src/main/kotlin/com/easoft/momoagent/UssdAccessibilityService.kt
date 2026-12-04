@@ -95,6 +95,13 @@ class UssdAccessibilityService : AccessibilityService() {
                 try { UssdSession.complete(outcome, UssdResultPolicy.transactionId(prompt)) } catch (_: Exception) { UssdSession.pause("needs_attention") }
                 return
             }
+            if (UssdSession.isPremiumPayment) {
+                val terminal = nodes.any { it.isClickable && it.isVisibleToUser && it.text?.toString()?.trim()?.lowercase() in setOf("ok", "close", "done", "dismiss") }
+                if (terminal) {
+                    UssdSession.finish("completed")
+                    return
+                }
+            }
             if (UssdSession.authorizationSeen) UssdSession.pause("needs_attention")
         }
         // Continue observing terminal results after PIN hand-off; never enter anything then.

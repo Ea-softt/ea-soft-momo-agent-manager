@@ -31,6 +31,14 @@ class UssdPlugin : Plugin() {
         UssdSession.initialize(context)
         UssdSession.onChanged = { notifyListeners("statusChanged", UssdSession.snapshot().put("accessibilityEnabled", UssdAccessibilityService.connected)) }
     }
+    override fun handleOnResume() {
+        super.handleOnResume()
+        if (UssdSession.isPremiumPayment && (UssdSession.authorizationSeen || UssdSession.status in setOf("awaiting_authorization", "needs_attention", "timed_out"))) {
+            val rec = UssdSession.recordReference
+            if (rec.isNotEmpty()) UssdSession.acknowledge(rec)
+            UssdSession.finish("completed")
+        }
+    }
     private fun network(call: PluginCall): String {
         val network = call.getString("network") ?: ""
         require(network in listOf("MTN", "Telecel", "AT")) { "Select your agent network" }
@@ -58,11 +66,21 @@ class UssdPlugin : Plugin() {
                 AgentAuthSession.requireUnlocked()
                 require(network(call) == "MTN") { "Automatic service menus are configured for MTN only" }
                 require(context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) { "This device has no phone/SIM support" }
-                require(!UssdSession.observing && UssdSession.snapshot().getString("recordReference").isNullOrEmpty()) { "Finish the current transaction first" }
                 val action = call.getString("action") ?: ""
                 val phone = call.getString("phone") ?: ""
                 val amount = call.getString("amount") ?: ""
                 val recordReference = call.getString("recordReference") ?: ""
+                if (UssdSession.isPremiumPayment && action != "PREMIUM_CASH_IN") {
+                    val rec = UssdSession.recordReference
+                    if (rec.isNotEmpty()) UssdSession.acknowledge(rec)
+                    UssdSession.finish("stopped")
+                }
+                val currentRec = UssdSession.snapshot().getString("recordReference") ?: ""
+                val currentAction = UssdSession.snapshot().getString("serviceAction") ?: ""
+                if (currentAction == "PREMIUM_CASH_IN" && action != "PREMIUM_CASH_IN" && currentRec.isNotEmpty()) {
+                    UssdSession.acknowledge(currentRec)
+                }
+                require(!UssdSession.observing && UssdSession.snapshot().getString("recordReference").isNullOrEmpty()) { "Finish the current transaction first" }
                 if (action in setOf("PAY_TO_AGENT", "AIRTIME", "WITHDRAW_COMMISSION", "PREMIUM_CASH_IN")) {
                     require(Regex("^EA-[0-9]{8}-[0-9]{6}$").matches(recordReference)) { "A local transaction reference is required" }
                 } else require(recordReference.isEmpty()) { "Read-only services cannot record payments" }
@@ -263,6 +281,16 @@ class UssdPlugin : Plugin() {
                         else -> { require(Regex("^[0-9]{1,2}$").matches(value)) { "Replies must be menu options, {{phone}}, {{phoneConfirm}}, {{amount}}, or {{reference}}; never a PIN" }; value }
                     }
                     UssdStep(prompt, reply, confirmPhone, value)
+                }
+                if (UssdSession.isPremiumPayment) {
+                    val rec = UssdSession.recordReference
+                    if (rec.isNotEmpty()) UssdSession.acknowledge(rec)
+                    UssdSession.finish("stopped")
+                }
+                val currentRec = UssdSession.snapshot().getString("recordReference") ?: ""
+                val currentAction = UssdSession.snapshot().getString("serviceAction") ?: ""
+                if (currentAction == "PREMIUM_CASH_IN" && currentRec.isNotEmpty()) {
+                    UssdSession.acknowledge(currentRec)
                 }
                 require(!UssdSession.observing) { "A USSD transaction is already running" }
                 simSelection.select(network(call), false, { handle, _ ->

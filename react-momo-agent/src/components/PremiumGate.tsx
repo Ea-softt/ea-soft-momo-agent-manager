@@ -89,6 +89,12 @@ export function PremiumGate({ phone, onSignOut, children }: {
         accessRevision.current++;
         await apply(confirmed);
         localStorage.removeItem(pendingKey);
+        try {
+          await UssdService.stop();
+          if (purchase.recordReference) {
+            await UssdService.acknowledgeResult(purchase.recordReference);
+          }
+        } catch {}
         if (mounted.current) {
           setPending(null);
           setMonitoringPayment(false);
@@ -174,9 +180,16 @@ export function PremiumGate({ phone, onSignOut, children }: {
         return;
       }
       const current = readiness;
-      const activeStatuses = ['running', 'awaiting_authorization', 'needs_attention', 'timed_out'];
-      if (activeStatuses.includes(current.status)) throw new Error('Finish the current transaction first.');
-      if (current.recordReference) throw new Error('Save the previous carrier result before starting another transaction.');
+      if (current.serviceAction === 'PREMIUM_CASH_IN') {
+        try {
+          await UssdService.stop();
+          if (current.recordReference) await UssdService.acknowledgeResult(current.recordReference);
+        } catch {}
+      } else {
+        const activeStatuses = ['running', 'awaiting_authorization', 'needs_attention', 'timed_out'];
+        if (activeStatuses.includes(current.status)) throw new Error('Finish the current transaction first.');
+        if (current.recordReference) throw new Error('Save the previous carrier result before starting another transaction.');
+      }
       await SmsService.scanRecentMessages(1);
       const purchase: PendingPurchase = {
         kind: 'mtn',
@@ -234,6 +247,17 @@ export function PremiumGate({ phone, onSignOut, children }: {
     }
   };
   const active = hasPaidAccess(access, remaining);
+  useEffect(() => {
+    if (active) {
+      void UssdService.getStatus().then(status => {
+        if (status.serviceAction === 'PREMIUM_CASH_IN' || status.status !== 'idle') {
+          void UssdService.stop().then(() => {
+            if (status.recordReference) void UssdService.acknowledgeResult(status.recordReference);
+          }).catch(() => {});
+        }
+      }).catch(() => {});
+    }
+  }, [active]);
   const pricePesewas = pending?.pricePesewas ?? DEFAULT_PREMIUM_PRICE_PESEWAS;
   const price = `GHS ${(pricePesewas / 100).toFixed(2)}`;
   return <PremiumContext.Provider value={active}>
