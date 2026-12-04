@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MomoDatabaseManager } from '../src/database/database.ts';
+import { SmsService } from '../src/services/SmsService.ts';
 import { parseMomoSms } from '../src/services/smsParsers.ts';
 
 function memoryPersistence(initialState: any = null) {
@@ -99,6 +100,33 @@ test('SMS received after carrier confirmation enriches the existing transaction'
   assert.equal(sms.transaction?.walletBalancePesewas, 250000);
   assert.equal(db.getBalance().cashPesewas, -50000);
   assert.equal(db.getBalance().floatPesewas, 50000);
+});
+
+test('SMS confirmation keeps the pending transaction type for each financial service', async () => {
+  const types = ['CASH_IN', 'CASH_OUT', 'AIRTIME', 'PAY_TO_AGENT'] as const;
+
+  for (const [index, type] of types.entries()) {
+    const db = new MomoDatabaseManager();
+    await db.initialize(memoryPersistence());
+    const externalTransactionId = `M1234567${index}`;
+    const outcome = await SmsService.processMessage(db, {
+      id: String(index),
+      sender: 'MobileMoney',
+      body: `Airtime purchased for GHS 500.00. Transaction ID: ${externalTransactionId}.`,
+      receivedAtMs: Date.UTC(2026, 10, 26, 10, 15)
+    }, false, '', {
+      type,
+      phone: '0241234567',
+      amountPesewas: 50000,
+      provider: 'MTN',
+      reference: `EA-20261204-00000${index + 1}`
+    });
+
+    assert.equal(outcome, 'saved');
+    const saved = db.getAllTransactions().find(transaction => transaction.externalTransactionId === externalTransactionId);
+    assert.ok(saved, `SMS transaction ${externalTransactionId} was not saved: ${JSON.stringify(db.getAllTransactions())}`);
+    assert.equal(saved.transactionType, type);
+  }
 });
 
 test('carrier confirmation joins an SMS-first transaction without applying balances twice', async () => {

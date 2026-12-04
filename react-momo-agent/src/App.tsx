@@ -815,7 +815,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                       {tx.customerPhone || 'Withdraw Commission'} ({tx.networkLabel || tx.provider})
                     </span>
                     <p style={{ fontSize: '12px' }}>
-                      {tx.smsTransactionLabel || tx.transactionType.replace(/_/g, ' ')}
+                      {tx.transactionType.replace(/_/g, ' ')}
                       {tx.externalTransactionId ? ` • ID: ${tx.externalTransactionId}` : ''}
                     </p>
                     <p style={{ fontSize: '12px', color: 'var(--muted)', overflowWrap: 'break-word', wordBreak: 'break-word' }}>
@@ -1226,7 +1226,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               )}
               <div>
                 <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>Transaction Type</span>
-                <strong>{selectedTransaction.smsTransactionLabel || selectedTransaction.transactionType.replace(/_/g, ' ')}</strong>
+                <strong>{selectedTransaction.transactionType.replace(/_/g, ' ')}</strong>
               </div>
               <div>
                 <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>Amount</span>

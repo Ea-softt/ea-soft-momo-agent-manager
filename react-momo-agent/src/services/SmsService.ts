@@ -1,11 +1,11 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
 import type { MomoDatabaseManager } from '../database/database';
-import { pesewasToGhc } from '../utils/currency';
-import { normalizeCustomerNumber } from '../utils/customerNumbers';
-import { parseMomoSms } from './smsParsers';
-import type { ParsedMomoSms } from './smsParsers';
-import type { PendingTransaction } from './pendingTransaction';
+import { pesewasToGhc } from '../utils/currency.ts';
+import { normalizeCustomerNumber } from '../utils/customerNumbers.ts';
+import { parseMomoSms } from './smsParsers.ts';
+import type { ParsedMomoSms } from './smsParsers.ts';
+import type { PendingTransaction } from './pendingTransaction.ts';
 
 export interface SmsPermissionStatus {
   smsGranted: boolean;
@@ -109,7 +109,7 @@ export class SmsService {
       : null;
 
     const res = await db.recordSmsTransactionAtomic({
-      type: parsed.transactionType,
+      type: matchedPending?.type ?? parsed.transactionType,
       customerPhone: normalizeCustomerNumber(matchedPending?.phone || customerPhone) ||
         normalizeCustomerNumber(customerPhone) || parsed.customerPhone,
       customerName: parsed.customerName,
