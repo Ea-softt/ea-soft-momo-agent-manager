@@ -6,42 +6,37 @@ import { AuthService } from '../services/AuthService';
 import type { AuthStatus } from '../services/AuthService';
 import { db } from '../database/database';
 import { createPersistence } from '../database/persistence';
-import { normalizeCustomerNumber } from '../utils/customerNumbers';
-import { AgentProfileForm } from './AgentProfileForm';
-import { validateAgentProfile } from '../utils/agentProfile';
-import type { AgentProfile } from '../types';
 
 export function AuthGate() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
-  const [stage, setStage] = useState<'loading' | 'login' | 'profile' | 'ready'>('loading');
-  const [phone, setPhone] = useState('');
+  const [stage, setStage] = useState<'loading' | 'login' | 'ready'>('loading');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
-  const [companyName, setCompanyName] = useState('');
-  const [email, setEmail] = useState('');
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const openRecords = async (session: AuthStatus, newProfile?: AgentProfile) => {
+
+  const openRecords = async (session: AuthStatus) => {
     if (!session.authenticated) throw new Error('Sign in to continue.');
     setStatus(session); setPassword(''); setConfirmation(''); setVisible(false);
     await db.initialize(createPersistence(), localStorage);
-    if (newProfile) await db.setAgentProfile(newProfile);
     const settings = db.getSettings();
     document.body.classList.toggle('dark', settings.themeMode === 'DARK' ||
       (settings.themeMode === 'SYSTEM' && window.matchMedia('(prefers-color-scheme: dark)').matches));
-    setStage(settings.isAgentProfileCompleted ? 'ready' : 'profile');
+    setStage('ready');
   };
+
   const checkLogin = async () => {
     setError(''); setBusy(true);
     try {
       const session = await AuthService.getStatus();
-      setStatus(session); setPhone(session.phone);
+      setStatus(session);
       if (session.authenticated) await openRecords(session);
       else setStage('login');
     } catch (cause) { setStage('login'); setError(cause instanceof Error ? cause.message : 'Could not open sign-in.'); }
     finally { setBusy(false); }
   };
+
   useEffect(() => {
     try {
       const theme = localStorage.getItem('easoft_theme_mode');
@@ -49,25 +44,20 @@ export function AuthGate() {
     } catch { /* Use the default appearance until signed in. */ }
     void checkLogin();
   }, []);
+
   const signIn = async (fingerprint = false) => {
     if (busy || !status) return;
     setError(''); setBusy(true);
     try {
       let session: AuthStatus;
-      let newProfile: AgentProfile | undefined;
       if (fingerprint) session = await AuthService.signInBiometric();
       else {
-        const normalized = normalizeCustomerNumber(phone);
-        if (!normalized) throw new Error('Enter a valid Ghana sign-in phone number.');
-        if (!status!.configured && password !== confirmation) throw new Error('The passwords do not match.');
-        if (!status!.configured) {
-          newProfile = validateAgentProfile({ agentName: '', companyName, storeName: '',
-            agentPhone: normalized, email, agentId: '', companyAddress: '' });
-          if (!newProfile.email) throw new Error('Enter your email address.');
-        }
-        session = await (status!.configured ? AuthService.signIn : AuthService.createAccount)({ phone: normalized, password });
+        if (!status.configured && password !== confirmation) throw new Error('The passwords do not match.');
+        session = await (status.configured
+          ? AuthService.signIn({ password })
+          : AuthService.createAccount({ password }));
       }
-      await openRecords(session, newProfile);
+      await openRecords(session);
     } catch (cause) {
       setPassword(''); setConfirmation('');
       setError(cause instanceof Error ? cause.message : 'Could not sign in.');
@@ -75,35 +65,23 @@ export function AuthGate() {
       try { setStatus(await AuthService.getStatus()); } catch { /* Keep the original error. */ }
     } finally { setBusy(false); }
   };
+
   const signOut = async () => {
     const session = await AuthService.signOut();
     setStatus(session); setStage('login'); setError(''); setPassword(''); setConfirmation('');
-    setPhone(session.phone);
   };
-  if (stage === 'ready') return <PremiumGate phone={status?.phone || ''} onSignOut={signOut}><App onSignOut={signOut} /></PremiumGate>;
-  if (stage === 'profile') {
-    const settings = db.getSettings();
-    return <main className="login-page"><AgentProfileForm firstUse initial={{ ...settings,
-      agentPhone: settings.agentPhone === '0241234567' ? status?.phone || settings.agentPhone : settings.agentPhone }}
-      onSave={async profile => { await db.setAgentProfile(profile); setStage('ready'); }} /></main>;
-  }
+
+  if (stage === 'ready') return <PremiumGate phone={status?.phone || '0241234567'} onSignOut={signOut}><App onSignOut={signOut} /></PremiumGate>;
+
   const creating = status && !status.configured;
   return <main className="login-page">
     <section className="account-card login-card">
       <div className="login-symbol"><ShieldCheck size={32} aria-hidden="true" /></div>
       <p className="login-brand">MoMo Agent Manager</p>
       <h1>{creating ? 'Set up your agent account' : 'Welcome back'}</h1>
-      <p className="account-hint">{creating ? 'Create your local account to get started.' : 'Sign in to access your locally stored agent records.'}</p>
+      <p className="account-hint">{creating ? 'Create your app password to get started.' : 'Sign in to access your locally stored agent records.'}</p>
       {stage === 'loading' ? <p role="status">Opening sign-in…</p> : <>
         <form className="account-form" onSubmit={event => { event.preventDefault(); void signIn(); }}>
-          {creating && <>
-            <label htmlFor="setup-company">Company name<input id="setup-company" autoComplete="organization" required maxLength={250} value={companyName} disabled={busy} onChange={event => setCompanyName(event.target.value)} /></label>
-            <label htmlFor="setup-email">Email address<input id="setup-email" type="email" autoComplete="email" required maxLength={250} value={email} disabled={busy} onChange={event => setEmail(event.target.value)} /></label>
-          </>}
-          <label htmlFor="login-phone">Agent contact number
-            <input id="login-phone" type="tel" autoComplete="username" inputMode="tel" required
-              placeholder="024 123 4567" value={phone} disabled={busy} onChange={event => setPhone(event.target.value)} />
-          </label>
           <label htmlFor="login-password">App password
             <div className="password-field">
               <input id="login-password" type={visible ? 'text' : 'password'} autoComplete={creating ? 'new-password' : 'current-password'}
@@ -121,7 +99,7 @@ export function AuthGate() {
             <p className="account-hint">Use at least 8 characters. This is your app password; keep your MoMo PIN for the carrier prompt.</p>
             <p className="account-hint">Premium starts at 0 days after reinstalling. Purchase Premium to add 30 days on this installation.</p>
           </>}
-          <button type="submit" className="account-primary" disabled={busy || !status}>{busy ? 'Please wait…' : creating ? 'Create local account' : 'Sign in'}</button>
+          <button type="submit" className="account-primary" disabled={busy || !status}>{busy ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}</button>
         </form>
         {status?.configured && status.biometricEnabled && <button type="button" className="account-secondary biometric-button"
           disabled={busy || !status.biometricAvailable} onClick={() => void signIn(true)}>

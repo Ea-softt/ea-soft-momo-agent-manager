@@ -10,7 +10,7 @@ export function SecuritySettings({ onSignOut, transactionPending }: { onSignOut:
   useEffect(() => { void AuthService.getStatus().then(setStatus).catch(cause => setError(cause instanceof Error ? cause.message : 'Could not read sign-in settings.')); }, []);
   return <section className="account-card">
     <h2>Sign-in & security</h2>
-    {status && <p className="account-hint">Sign-in phone: {status.phone}. Your contact number can be edited separately above.</p>}
+    {status?.phone && status.phone !== '0241234567' && <p className="account-hint">Sign-in phone: {status.phone}. Your contact number can be edited separately above.</p>}
     <p className="account-hint">{status?.biometricEnabled ? 'Fingerprint sign-in is enabled. Your app password remains available.' : 'Use your enrolled fingerprint for faster sign-in.'}</p>
     {status && <button type="button" className="account-secondary biometric-button"
       disabled={busy || transactionPending || (!status.biometricAvailable && !status.biometricEnabled)} onClick={async () => {
