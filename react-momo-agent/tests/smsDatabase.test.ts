@@ -66,3 +66,68 @@ test('SMS-detected transactions save to SQLite with all extracted fields and pre
   assert.equal(db.getAllTransactions().length, 1);
   assert.equal(db.getBalance().floatPesewas, 50000);
 });
+test('SMS received after carrier confirmation enriches the existing transaction', async () => {
+  const db = new MomoDatabaseManager();
+  await db.initialize(memoryPersistence());
+
+  const carrier = await db.recordTransactionAtomic({
+    type: 'CASH_OUT',
+    customerPhone: '0241234567',
+    amountPesewas: 50000,
+    provider: 'MTN',
+    status: 'SUCCESSFUL',
+    explicitReference: 'EA-20261204-000001'
+  });
+  assert.equal(carrier.success, true);
+
+  const sms = await db.recordSmsTransactionAtomic({
+    type: 'CASH_OUT',
+    customerPhone: '0241234567',
+    amountPesewas: 50000,
+    provider: 'MTN',
+    externalTransactionId: 'M123456789',
+    walletBalancePesewas: 250000,
+    rawSmsBody: 'Cash received SMS'
+  });
+
+  assert.equal(sms.success, true);
+  assert.equal(db.getAllTransactions().length, 1);
+  assert.equal(sms.transaction?.reference, 'EA-20261204-000001');
+  assert.equal(sms.transaction?.customerPhone, '0241234567');
+  assert.equal(sms.transaction?.externalTransactionId, 'M123456789');
+  assert.equal(sms.transaction?.walletBalancePesewas, 250000);
+  assert.equal(db.getBalance().cashPesewas, -50000);
+  assert.equal(db.getBalance().floatPesewas, 50000);
+});
+
+test('carrier confirmation joins an SMS-first transaction without applying balances twice', async () => {
+  const db = new MomoDatabaseManager();
+  await db.initialize(memoryPersistence());
+  const reference = await db.reserveReference();
+
+  const sms = await db.recordSmsTransactionAtomic({
+    type: 'CASH_OUT',
+    customerPhone: '0241234567',
+    amountPesewas: 50000,
+    provider: 'MTN',
+    externalTransactionId: 'M123456789',
+    rawSmsBody: 'Cash received SMS'
+  });
+  assert.equal(sms.success, true);
+
+  const carrier = await db.recordTransactionAtomic({
+    type: 'CASH_OUT',
+    customerPhone: '0241234567',
+    amountPesewas: 50000,
+    provider: 'MTN',
+    status: 'SUCCESSFUL',
+    explicitReference: reference
+  });
+
+  assert.equal(carrier.success, true);
+  assert.equal(db.getAllTransactions().length, 1);
+  assert.equal(carrier.transaction?.reference, reference);
+  assert.equal(carrier.transaction?.externalTransactionId, 'M123456789');
+  assert.equal(db.getBalance().cashPesewas, -50000);
+  assert.equal(db.getBalance().floatPesewas, 50000);
+});

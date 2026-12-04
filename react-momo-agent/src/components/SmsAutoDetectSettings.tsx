@@ -6,9 +6,11 @@ import type { SmsPermissionStatus } from '../services/SmsService';
 interface SmsAutoDetectSettingsProps {
   db: MomoDatabaseManager;
   onTransactionsSynced: () => void;
+  customerPhone: string;
+  onAutoDetectChanged?: (enabled: boolean) => void;
 }
 
-export function SmsAutoDetectSettings({ db, onTransactionsSynced }: SmsAutoDetectSettingsProps) {
+export function SmsAutoDetectSettings({ db, onTransactionsSynced, customerPhone, onAutoDetectChanged }: SmsAutoDetectSettingsProps) {
   const [autoDetect, setAutoDetect] = useState(SmsService.isAutoDetectEnabled);
   const [perms, setPerms] = useState<SmsPermissionStatus>({
     smsGranted: false,
@@ -86,6 +88,7 @@ export function SmsAutoDetectSettings({ db, onTransactionsSynced }: SmsAutoDetec
             const next = !autoDetect;
             setAutoDetect(next);
             SmsService.setAutoDetectEnabled(next);
+            onAutoDetectChanged?.(next);
             setStatusMessage(next ? 'Background SMS auto-detection enabled.' : 'Background SMS auto-detection paused.');
           }}
         >
@@ -101,7 +104,7 @@ export function SmsAutoDetectSettings({ db, onTransactionsSynced }: SmsAutoDetec
               setBusy(true);
               setStatusMessage('');
               try {
-                const res = await SmsService.scanRecentSms(db, 50);
+                const res = await SmsService.scanRecentSms(db, 50, customerPhone);
                 if (res.saved.length > 0) {
                   onTransactionsSynced();
                   setStatusMessage(`Imported ${res.saved.length} MoMo transaction(s) from recent SMS (${res.duplicates} already recorded).`);

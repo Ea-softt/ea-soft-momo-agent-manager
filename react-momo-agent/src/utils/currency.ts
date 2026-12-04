@@ -11,7 +11,7 @@ export function pesewasToGhc(pesewas: number, includeSymbol: boolean = true): st
   const abs = Math.abs(Math.round(pesewas));
   const cedis = Math.floor(abs / 100);
   const remainder = abs % 100;
-  const formatted = `${sign}${cedis.toLocaleString('en-US')}.${remainder.toString().padStart(2, '0')}`;
+  const formatted = `${sign}${cedis.toLocaleString('en-US')}.${String(remainder).padStart(2, '0')}`;
   return includeSymbol ? `GH₵ ${formatted}` : formatted;
 }
 

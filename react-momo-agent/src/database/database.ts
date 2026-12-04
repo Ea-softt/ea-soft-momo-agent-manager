@@ -27,6 +27,23 @@ export interface StatePersistence {
   save(state: DatabaseState): Promise<void>;
 }
 
+const TRANSACTION_CORRELATION_WINDOW_MS = 10 * 60 * 1000;
+
+function matchesRecentTransaction(
+  transaction: MomoTransaction,
+  candidate: { type: TransactionType; customerPhone: string; amountPesewas: number; provider: string }
+): boolean {
+  const createdAt = Date.parse(transaction.createdAt);
+  const candidatePhone = normalizeCustomerNumber(candidate.customerPhone);
+  return transaction.transactionType === candidate.type &&
+    (!candidatePhone || normalizeCustomerNumber(transaction.customerPhone) === candidatePhone) &&
+    transaction.amountPesewas === candidate.amountPesewas &&
+    transaction.provider.trim().toLowerCase() === candidate.provider.trim().toLowerCase() &&
+    transaction.status === 'SUCCESSFUL' &&
+    Number.isFinite(createdAt) &&
+    Math.abs(Date.now() - createdAt) <= TRANSACTION_CORRELATION_WINDOW_MS;
+}
+
 /**
  * SQLite Local Database Manager for MoMo Agent Manager
  * Database Name: easoft_momo_agent.db
@@ -288,6 +305,26 @@ export class MomoDatabaseManager {
       if (existing) {
         return { success: false, duplicate: true, transaction: existing, error: `Transaction ${extId} already recorded.` };
       }
+      const customerPhone = normalizeCustomerNumber(params.customerPhone) || '';
+      const carrierMatches = [...this.state.transactions].reverse().filter(transaction =>
+        transaction.source !== 'SMS' &&
+        !transaction.externalTransactionId &&
+        matchesRecentTransaction(transaction, { ...params, customerPhone })
+      );
+      const carrierTransaction = carrierMatches.length === 1 ? carrierMatches[0] : undefined;
+      if (carrierTransaction) {
+        if (customerPhone) carrierTransaction.customerPhone = customerPhone;
+        if (params.customerName) carrierTransaction.customerName = params.customerName;
+        carrierTransaction.externalTransactionId = extId;
+        if (params.smsDate) carrierTransaction.smsDate = params.smsDate;
+        if (params.smsTime) carrierTransaction.smsTime = params.smsTime;
+        if (params.walletBalancePesewas !== undefined) carrierTransaction.walletBalancePesewas = params.walletBalancePesewas;
+        if (params.networkLabel) carrierTransaction.networkLabel = params.networkLabel;
+        if (params.smsTransactionLabel) carrierTransaction.smsTransactionLabel = params.smsTransactionLabel;
+        if (params.rawSmsBody) carrierTransaction.rawSmsBody = params.rawSmsBody;
+        carrierTransaction.updatedAt = new Date().toISOString();
+        return { success: true, transaction: carrierTransaction };
+      }
       return this.recordTransaction({
         type: params.type,
         customerPhone: params.customerPhone,
@@ -364,6 +401,25 @@ export class MomoDatabaseManager {
     }
 
     const nowIso = new Date().toISOString();
+    const matchingSmsTransaction = explicitReference && status === 'SUCCESSFUL' && customerPhone
+      ? [...this.state.transactions].reverse().find(transaction =>
+        transaction.source === 'SMS' &&
+        matchesRecentTransaction(transaction, { type, customerPhone, amountPesewas, provider })
+      )
+      : undefined;
+    if (matchingSmsTransaction) {
+      const previousReference = matchingSmsTransaction.reference;
+      matchingSmsTransaction.reference = ref;
+      if (ussdReference) matchingSmsTransaction.ussdReference = ussdReference;
+      if (notes) matchingSmsTransaction.notes = notes;
+      matchingSmsTransaction.updatedAt = nowIso;
+      for (const entry of this.state.ledger) {
+        if (entry.reference === previousReference) entry.reference = ref;
+      }
+      this.rememberReference(ref);
+      return { success: true, transaction: matchingSmsTransaction };
+    }
+
     const currentCash = parseInt(this.state.settings.physical_cash_pesewas || '0', 10);
     const currentFloat = parseInt(this.state.settings.momo_float_pesewas || '0', 10);
 

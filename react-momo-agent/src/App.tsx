@@ -87,6 +87,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const savingRef = useRef(false);
   const autoSavedRef = useRef('');
   const [carrierResult, setCarrierResult] = useState<{ recordReference?: string; outcome?: string }>({});
+  const [autoDetectSmsEnabled, setAutoDetectSmsEnabled] = useState(SmsService.isAutoDetectEnabled());
 
 
   // Pending Confirmation Prompt
@@ -98,6 +99,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     }
     return draft;
   });
+  const pendingConfirmationRef = useRef(pendingConfirmation);
+  const phoneInputRef = useRef(phoneInput);
+  pendingConfirmationRef.current = pendingConfirmation;
+  phoneInputRef.current = phoneInput;
 
   useEffect(() => {
     if (!pendingConfirmation?.ussdStarted) return;
@@ -119,7 +124,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     let alive = true;
     const syncQueued = () => {
       if (!SmsService.isAutoDetectEnabled()) return;
-      void SmsService.drainPendingSms(db).then(result => {
+      const customerPhone = pendingConfirmationRef.current?.phone || phoneInputRef.current;
+      void SmsService.drainPendingSms(db, customerPhone).then(result => {
         if (!alive || result.saved.length === 0) return;
         refreshData();
         const latest = result.saved[result.saved.length - 1];
@@ -133,7 +139,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     syncQueued();
     const listener = SmsService.onSmsReceived(msg => {
       if (!alive || !SmsService.isAutoDetectEnabled()) return;
-      void SmsService.processMessage(db, msg, true).then(outcome => {
+      const customerPhone = pendingConfirmationRef.current?.phone || phoneInputRef.current;
+      void SmsService.processMessage(db, msg, true, customerPhone).then(outcome => {
         void SmsService.acknowledgeIds([msg.id]);
         if (alive && outcome === 'saved') {
           refreshData();
@@ -808,7 +815,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                       {tx.smsTransactionLabel || tx.transactionType.replace(/_/g, ' ')}
                       {tx.externalTransactionId ? ` • ID: ${tx.externalTransactionId}` : ''}
                     </p>
-                    <p style={{ fontSize: '12px', color: 'var(--muted)' }}>
+                    <p style={{ fontSize: '12px', color: 'var(--muted)', overflowWrap: 'break-word', wordBreak: 'break-word' }}>
                       {tx.reference} • {tx.smsDate && tx.smsTime ? `${tx.smsDate} ${tx.smsTime}` : formatDisplayDate(tx.createdAt)}
                       {tx.walletBalancePesewas !== undefined ? ` • Bal: ${pesewasToGhc(tx.walletBalancePesewas)}` : ''}
                     </p>
@@ -921,7 +928,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             await db.setAgentProfile(profile); refreshData();
           }} />
           <SecuritySettings onSignOut={onSignOut} transactionPending={!!pendingConfirmation || startingUssd || savingTransaction} />
-          <SmsAutoDetectSettings db={db} onTransactionsSynced={refreshData} />
+          <SmsAutoDetectSettings db={db} customerPhone={phoneInput} onTransactionsSynced={refreshData} onAutoDetectChanged={setAutoDetectSmsEnabled} />
           <UssdSettings />
           <ReferralSettings />
           <section className="account-card">
@@ -1108,7 +1115,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
             {pendingConfirmation.ussdStarted && matchedCarrierResult(carrierResult, pendingConfirmation.reference) && <button disabled={savingTransaction} onClick={() => handleCompleteConfirmation(matchedCarrierResult(carrierResult, pendingConfirmation.reference)!)}>{savingTransaction ? 'Saving…' : 'Retry saving carrier result'}</button>}
 
-            {(!matchedCarrierResult(carrierResult, pendingConfirmation.reference)) && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {(!matchedCarrierResult(carrierResult, pendingConfirmation.reference) || !autoDetectSmsEnabled) && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <button
                 onClick={() => handleCompleteConfirmation('SUCCESSFUL')}
                 disabled={savingTransaction}
@@ -1251,7 +1258,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               {selectedTransaction.walletBalancePesewas !== undefined && (
                 <div>
                   <span style={{ fontSize: '11px', color: 'var(--muted)', display: 'block' }}>New Wallet Balance</span>
-                  <strong>{pesewasToGhc(selectedTransaction.walletBalancePesewas)}</strong>
+                  <strong style={{ wordBreak: 'break-word', overflowWrap: 'break-word' }}>{pesewasToGhc(selectedTransaction.walletBalancePesewas)}</strong>
                 </div>
               )}
             </div>

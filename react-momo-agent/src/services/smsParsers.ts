@@ -349,5 +349,7 @@ export function isMobileMoneySender(sender: string): boolean {
  */
 export function parseMomoSms(sender: string, body: string, receivedAtMs = Date.now()): ParsedMomoSms | null {
   if (!isMobileMoneySender(sender)) return null;
-  return parseMtnMomoSms(sender, body, receivedAtMs);
+  return parseMtnMomoSms(sender, body, receivedAtMs) ||
+         parseTelecelCashSms(sender, body, receivedAtMs) ||
+         parseAtMoneySms(sender, body, receivedAtMs);
 }

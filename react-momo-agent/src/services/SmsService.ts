@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
 import type { MomoDatabaseManager } from '../database/database';
 import { pesewasToGhc } from '../utils/currency';
+import { normalizeCustomerNumber } from '../utils/customerNumbers';
 import { parseMomoSms } from './smsParsers';
 import type { ParsedMomoSms } from './smsParsers';
 
@@ -91,13 +92,18 @@ export class SmsService {
     return native.addListener('smsReceived', callback);
   }
 
-  static async processMessage(db: MomoDatabaseManager, message: RawSmsMessage, showOverlay = false): Promise<'saved' | 'duplicate' | 'ignored'> {
+  static async processMessage(
+    db: MomoDatabaseManager,
+    message: RawSmsMessage,
+    showOverlay = false,
+    customerPhone = ''
+  ): Promise<'saved' | 'duplicate' | 'ignored'> {
     const parsed = parseMomoSms(message.sender, message.body, message.receivedAtMs);
     if (!parsed) return 'ignored';
 
     const res = await db.recordSmsTransactionAtomic({
       type: parsed.transactionType,
-      customerPhone: parsed.customerPhone,
+      customerPhone: normalizeCustomerNumber(customerPhone) || parsed.customerPhone,
       customerName: parsed.customerName,
       amountPesewas: parsed.amountPesewas,
       provider: parsed.provider,
@@ -124,7 +130,7 @@ export class SmsService {
     return res.duplicate ? 'duplicate' : 'ignored';
   }
 
-  static async drainPendingSms(db: MomoDatabaseManager): Promise<SmsSyncResult> {
+  static async drainPendingSms(db: MomoDatabaseManager, customerPhone = ''): Promise<SmsSyncResult> {
     if (!this.isAndroid() || !this.isAutoDetectEnabled()) {
       return { saved: [], duplicates: 0, ignored: 0 };
     }
@@ -138,7 +144,7 @@ export class SmsService {
 
     for (const msg of messages) {
       const parsed = parseMomoSms(msg.sender, msg.body, msg.receivedAtMs);
-      const outcome = await this.processMessage(db, msg, false);
+      const outcome = await this.processMessage(db, msg, false, customerPhone);
       if (outcome === 'saved' && parsed) saved.push(parsed);
       else if (outcome === 'duplicate') duplicates++;
       else ignored++;
@@ -151,7 +157,7 @@ export class SmsService {
     return { saved, duplicates, ignored };
   }
 
-  static async scanRecentSms(db: MomoDatabaseManager, limit = 50): Promise<SmsSyncResult> {
+  static async scanRecentSms(db: MomoDatabaseManager, limit = 50, customerPhone = ''): Promise<SmsSyncResult> {
     if (!this.isAndroid()) {
       throw new Error('SMS inbox scanning is only available in the installed Android app.');
     }
@@ -162,7 +168,7 @@ export class SmsService {
 
     for (const msg of messages) {
       const parsed = parseMomoSms(msg.sender, msg.body, msg.receivedAtMs);
-      const outcome = await this.processMessage(db, msg, false);
+      const outcome = await this.processMessage(db, msg, false, customerPhone);
       if (outcome === 'saved' && parsed) saved.push(parsed);
       else if (outcome === 'duplicate') duplicates++;
       else ignored++;
