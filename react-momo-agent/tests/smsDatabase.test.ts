@@ -17,7 +17,7 @@ test('SMS-detected transactions save to SQLite with all extracted fields and pre
   const db = new MomoDatabaseManager();
   await db.initialize(memoryPersistence());
 
-  const sms = 'You have received GH₵500.00 from Kwame Mensah (024XXXXXXX) on 26/11/2026 at 4:33 PM. Transaction ID: M123456789. New wallet balance: GH₵2,500.00.';
+  const sms = 'Cash-out made for GH₵500.00 from 024XXXXXXX KWAME MENSAH on 26/11/2026 at 4:33 PM. Financial Transaction ID: M123456789. New wallet balance: GH₵2,500.00.';
   const parsed = parseMomoSms('MobileMoney', sms);
   assert.ok(parsed);
 
@@ -40,7 +40,7 @@ test('SMS-detected transactions save to SQLite with all extracted fields and pre
   assert.equal(first.success, true);
   assert.ok(first.transaction);
   assert.equal(first.transaction.rawSmsBody, sms);
-  assert.equal(first.transaction.customerName, 'Kwame Mensah');
+  assert.equal(first.transaction.customerName, 'KWAME MENSAH');
   assert.equal(first.transaction.customerPhone, '024XXXXXXX');
   assert.equal(first.transaction.externalTransactionId, 'M123456789');
   assert.equal(first.transaction.smsDate, '26/11/2026');

@@ -41,7 +41,7 @@ test('wallet balance parsing keeps all digits in ungrouped thousands values', ()
 });
 
 test('parseMomoSms accepts official MoMo senders and ignores personal numbers or unrelated senders', () => {
-  const mtnSms = 'You have received GH₵500.00 from Kwame Mensah (024XXXXXXX) on 26/11/2026 at 4:33 PM. Transaction ID: M123456789. New wallet balance: GH₵2,500.00.';
+  const mtnSms = 'Cash-out made for GHS 500.00 from 024XXXXXXX KWAME MENSAH on 26/11/2026 at 4:33 PM. Financial Transaction ID: M123456789. New wallet balance: GH₵2,500.00.';
   assert.equal(parseMomoSms('0241234567', mtnSms), null);
   assert.equal(parseMomoSms('+233241234567', mtnSms), null);
   assert.equal(parseMomoSms('Friend', mtnSms), null);
@@ -49,13 +49,20 @@ test('parseMomoSms accepts official MoMo senders and ignores personal numbers or
   assert.ok(parseMomoSms('Mobile Money', mtnSms));
   assert.ok(parseMomoSms('MTN MoMo', mtnSms));
 
-  const telecelSms = '000012345678 Confirmed. You have received GHS 300.00 from 0209876543 - Kojo Antwi on 26/11/2026 at 4:33 PM. Your new Telecel Cash balance is GHS 1,450.00.';
+  const telecelSms = '000012345678 Confirmed. Cash-out made for GHS 300.00 from 0209876543 - Kojo Antwi on 26/11/2026 at 4:33 PM. Your new Telecel Cash balance is GHS 1,450.00.';
   assert.ok(parseMomoSms('TelecelCash', telecelSms));
   assert.ok(parseMomoSms('Telecel', telecelSms));
 
-  const atSms = 'TxId: AT123456789. You have received GHS 75.00 from Yaw Mensah (0271234567) on 26/11/2026 at 09:15 AM. Your new wallet balance is GHS 525.00.';
+  const atSms = 'TxId: AT123456789. Cash-in made for GHS 75.00 to 0271234567 Yaw Mensah on 26/11/2026 at 09:15 AM. Your new wallet balance is GHS 525.00.';
   assert.ok(parseMomoSms('ATMoney', atSms));
   assert.ok(parseMomoSms('AT', atSms));
+});
+
+test('parseMomoSms ignores normal wallet notifications and only saves agent-service lines', () => {
+  const normalReceived = 'You have received GHS 300.00 from 0209876543 - Kojo Antwi on 26/11/2026 at 4:33 PM. Transaction ID: TC99887766. New balance: GHS 1,450.00.';
+  const normalSent = 'You have successfully sent GHS 50.00 to 0241234567. Transaction ID: M123456789. New wallet balance: GHS 950.00.';
+  assert.equal(parseMomoSms('MobileMoney', normalReceived), null);
+  assert.equal(parseMomoSms('MTN MoMo', normalSent), null);
 });
 
 test('SMS parsers handle Cash In and Cash Out with "of" and "made for" variations', () => {

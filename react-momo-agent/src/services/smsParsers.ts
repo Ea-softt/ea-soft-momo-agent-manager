@@ -33,6 +33,15 @@ function shouldIgnoreMessage(body: string): boolean {
   return IGNORE_PATTERNS.some(pattern => pattern.test(body));
 }
 
+function isAgentServiceTransactionMessage(body: string): boolean {
+  return [
+    /\bcash[- ]?in(?:\s+made\s+for|\s+of)\b/i,
+    /\bcash[- ]?out(?:\s+made\s+for|\s+of)\b/i,
+    /\bpayment\s+(?:made|received)\s+for\b/i,
+    /\bairtime\s+(?:purchased|bought)\s+for\b/i
+  ].some(pattern => pattern.test(body));
+}
+
 function toPesewas(rawAmount: string | undefined, allowZero = false): number | undefined {
   if (!rawAmount) return undefined;
   const cleaned = rawAmount.replace(/,/g, '').trim();
@@ -185,7 +194,7 @@ export function parseMtnMomoSms(sender: string, body: string, receivedAtMs = Dat
   if (/\b(?:payment received for|you have received|cash[- ]?out|withdrawal)\b/i.test(clean)) {
     transactionType = 'CASH_OUT';
     smsTransactionLabel = 'Cash received';
-    nameDirection = /\bcash[- ]?out\b/i.test(clean) ? 'by' : 'from';
+    nameDirection = 'any';
   } else if (/\b(?:cash[- ]?in|deposit|payment made for|you have sent|transfer of|transferred to)\b/i.test(clean)) {
     transactionType = 'CASH_IN';
     smsTransactionLabel = 'Cash sent';
@@ -363,6 +372,7 @@ export function isPremiumRecipientPaymentSms(sender: string, body: string): bool
  */
 export function parseMomoSms(sender: string, body: string, receivedAtMs = Date.now()): ParsedMomoSms | null {
   if (!isMobileMoneySender(sender)) return null;
+  if (!isAgentServiceTransactionMessage(body)) return null;
 
   const s = sender.trim();
   if (/\b(?:telecel|vodafone|vcash|v-cash|t-cash)\b/i.test(s)) {
