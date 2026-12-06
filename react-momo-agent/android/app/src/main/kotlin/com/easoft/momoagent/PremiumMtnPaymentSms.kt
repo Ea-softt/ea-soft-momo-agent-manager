@@ -20,7 +20,10 @@ object PremiumMtnPaymentSms {
     private val excludedAmountPrefix = Regex("""(?i)\b(?:balance|fee|commission|levy|tax|charge)\b[^.;]*$""")
 
     fun matches(sender: String, body: String, expectedPesewas: Int): Boolean {
-        if (!sender.trim().equals("MobileMoney", ignoreCase = true) || expectedPesewas <= 0 ||
+        val cleanSender = sender.trim()
+        val isMtnSender = cleanSender.replace("\\s+".toRegex(), "").equals("MobileMoney", ignoreCase = true) ||
+            Regex("""(?i)\b(?:mtn(?:\s*momo)?|mobile\s*money|momo|m-money)\b""").containsMatchIn(cleanSender)
+        if (!isMtnSender || expectedPesewas <= 0 ||
             failurePattern.containsMatchIn(body) || !recipientPattern.containsMatchIn(body) ||
             !paymentPattern.containsMatchIn(body) || transactionId(body) == null) return false
         return transactionAmount(body) == expectedPesewas

@@ -13,9 +13,25 @@ object SmsQueueStore {
     private const val KEY_ITEMS = "pending_items"
     private const val MAX_ITEMS = 100
 
+    private val PERSONAL_PHONE_RE = Regex("""^(?:\+?233|0)[235][0-9]{8}$""")
+    private val MOMO_SENDER_RE = Regex(
+        """(?i)^(?:mobile\s*money|m-?money|momo|mtn(?:\s*momo)?|telecel(?:\s*cash)?|vodafone(?:\s*cash)?|v-?cash|t-?cash|at(?:\s*money)?|airteltigo(?:\s*cash)?|tigocash|airtelmoney)$"""
+    )
+    private val MOMO_BODY_RE = Regex(
+        """(?i)(?:ghs|gh[₵¢c]|ghc)\s*[0-9].*(?:transaction\s*id|financial\s+transaction|txid|balance)"""
+    )
+
     fun isCandidateMomoSms(sender: String, body: String): Boolean {
         if (body.isBlank()) return false
-        return sender.trim().equals("MobileMoney", ignoreCase = true)
+        val cleanSender = sender.trim()
+        val digitsOnly = cleanSender.replace("[^0-9]".toRegex(), "")
+        if (PERSONAL_PHONE_RE.matches(cleanSender.replace("\\s+".toRegex(), ""))) return false
+        if (cleanSender.startsWith("+233") && digitsOnly.length == 12) return false
+        if (cleanSender.startsWith("0") && digitsOnly.length == 10) return false
+
+        if (MOMO_SENDER_RE.containsMatchIn(cleanSender)) return true
+        if (digitsOnly.length <= 5 && MOMO_BODY_RE.containsMatchIn(body.replace("\n", " "))) return true
+        return false
     }
 
     @Synchronized

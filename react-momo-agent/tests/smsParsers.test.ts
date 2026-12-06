@@ -40,12 +40,36 @@ test('wallet balance parsing keeps all digits in ungrouped thousands values', ()
   assert.equal(parsed.walletBalancePesewas, 330336);
 });
 
-test('parseMomoSms only records SMS from MobileMoney sender and ignores other senders', () => {
-  const sms = 'You have received GHS 300.00 from 0209876543 - Kojo Antwi on 26/11/2026 at 4:33 PM. Transaction ID: TC99887766. New balance: GHS 1,450.00.';
-  assert.equal(parseMomoSms('TelecelCash', sms), null);
-  assert.equal(parseMomoSms('ATMoney', sms), null);
-  assert.equal(parseMomoSms('0241234567', sms), null);
-  assert.ok(parseMomoSms('mobilemoney', sms));
+test('parseMomoSms accepts official MoMo senders and ignores personal numbers or unrelated senders', () => {
+  const mtnSms = 'You have received GH₵500.00 from Kwame Mensah (024XXXXXXX) on 26/11/2026 at 4:33 PM. Transaction ID: M123456789. New wallet balance: GH₵2,500.00.';
+  assert.equal(parseMomoSms('0241234567', mtnSms), null);
+  assert.equal(parseMomoSms('+233241234567', mtnSms), null);
+  assert.equal(parseMomoSms('Friend', mtnSms), null);
+  assert.ok(parseMomoSms('mobilemoney', mtnSms));
+  assert.ok(parseMomoSms('Mobile Money', mtnSms));
+  assert.ok(parseMomoSms('MTN MoMo', mtnSms));
+
+  const telecelSms = '000012345678 Confirmed. You have received GHS 300.00 from 0209876543 - Kojo Antwi on 26/11/2026 at 4:33 PM. Your new Telecel Cash balance is GHS 1,450.00.';
+  assert.ok(parseMomoSms('TelecelCash', telecelSms));
+  assert.ok(parseMomoSms('Telecel', telecelSms));
+
+  const atSms = 'TxId: AT123456789. You have received GHS 75.00 from Yaw Mensah (0271234567) on 26/11/2026 at 09:15 AM. Your new wallet balance is GHS 525.00.';
+  assert.ok(parseMomoSms('ATMoney', atSms));
+  assert.ok(parseMomoSms('AT', atSms));
+});
+
+test('SMS parsers handle Cash In and Cash Out with "of" and "made for" variations', () => {
+  const cashInOf = 'Cash In of GHS 50.00 to 0241234567 AMA BOATENG successful. Transaction ID: 123456789. Current Balance: GHS 1,000.00.';
+  const parsedIn = parseMomoSms('Mobile Money', cashInOf);
+  assert.ok(parsedIn);
+  assert.equal(parsedIn.transactionType, 'CASH_IN');
+  assert.equal(parsedIn.amountPesewas, 5000);
+
+  const cashOutOf = 'Cash Out of GHS 80.00 from 0241234567 KWAME MENSAH successful. Transaction ID: 987654321. Current Balance: GHS 1,080.00.';
+  const parsedOut = parseMomoSms('MTN', cashOutOf);
+  assert.ok(parsedOut);
+  assert.equal(parsedOut.transactionType, 'CASH_OUT');
+  assert.equal(parsedOut.amountPesewas, 8000);
 });
 
 test('SMS parsers ignore OTPs, failed transactions, and non-MoMo messages', () => {

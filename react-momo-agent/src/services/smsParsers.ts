@@ -33,13 +33,13 @@ function shouldIgnoreMessage(body: string): boolean {
   return IGNORE_PATTERNS.some(pattern => pattern.test(body));
 }
 
-function toPesewas(rawAmount: string | undefined): number | undefined {
+function toPesewas(rawAmount: string | undefined, allowZero = false): number | undefined {
   if (!rawAmount) return undefined;
   const cleaned = rawAmount.replace(/,/g, '').trim();
   if (!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(cleaned)) return undefined;
   const [whole, frac = ''] = cleaned.split('.');
   const pesewas = Number(whole) * 100 + Number(frac.padEnd(2, '0'));
-  return Number.isSafeInteger(pesewas) && pesewas > 0 ? pesewas : undefined;
+  return Number.isSafeInteger(pesewas) && (allowZero ? pesewas >= 0 : pesewas > 0) ? pesewas : undefined;
 }
 
 function extractPhone(text: string): string {
@@ -83,7 +83,7 @@ function extractWalletBalance(text: string): number | undefined {
     `(?:new\\s+(?:telecel\\s+cash\\s+|momo\\s+|at\\s+money\\s+|wallet\\s+)?balance(?:\\s+is)?|available\\s+balance|current\\s+balance|wallet\\s+balance|balance(?:\\s+is)?)\\s*[:=]?\\s*${CURRENCY_RE}\\s*${AMOUNT_NUM_RE}`,
     'i'
   ).exec(text);
-  return toPesewas(match?.[1]);
+  return toPesewas(match?.[1], true);
 }
 
 function extractTransactionAmount(text: string): number | undefined {
@@ -102,11 +102,11 @@ function extractTransactionAmount(text: string): number | undefined {
 
 function extractTransactionId(text: string, fallbackPatterns: RegExp[] = []): string | undefined {
   const patterns = [
-    /\bfinancial\s+transaction\s+id\s*[:#-]?\s*([A-Z0-9-]{6,30})\b/i,
-    /\b(?:transaction|trans\.?|txn|tx)\s*id\s*[:#-]?\s*([A-Z0-9-]{6,30})\b/i,
-    /\btxid\s*[:#-]?\s*([A-Z0-9-]{6,30})\b/i,
+    /\bfinancial\s+transaction\s+id\s*(?:is|[:#-])?\s*([A-Z0-9-]{6,30})\b/i,
+    /\b(?:transaction|trans\.?|txn|tx)\s*id\s*(?:is|[:#-])?\s*([A-Z0-9-]{6,30})\b/i,
+    /\btxid\s*(?:is|[:#-])?\s*([A-Z0-9-]{6,30})\b/i,
     ...fallbackPatterns,
-    /\bref(?:erence)?\s*[:#-]?\s*([A-Z0-9-]{6,30})\b/i
+    /\bref(?:erence)?\s*(?:is|[:#-])?\s*([A-Z0-9-]{6,30})\b/i
   ];
   for (const pattern of patterns) {
     const match = pattern.exec(text);
@@ -175,18 +175,18 @@ export function parseMtnMomoSms(sender: string, body: string, receivedAtMs = Dat
   const isMtnContext =
     /\b(?:mtn|mobilemoney|mobile money|m-money|momo)\b/i.test(sender) ||
     /\b(?:financial transaction id|mtn momo|mobilemoney)\b/i.test(clean) ||
-    /\b(?:payment received for|cash-?(?:in|out) made for|you have received)\b/i.test(clean);
+    /\b(?:payment received for|cash[- ]?(?:in|out)|you have received)\b/i.test(clean);
   if (!isMtnContext) return null;
 
   let transactionType: TransactionType | null = null;
   let smsTransactionLabel = '';
   let nameDirection: 'from' | 'to' | 'by' | 'any' = 'any';
 
-  if (/\b(?:payment received for|you have received|cash-?out made for|withdrawal of)\b/i.test(clean)) {
+  if (/\b(?:payment received for|you have received|cash[- ]?out|withdrawal)\b/i.test(clean)) {
     transactionType = 'CASH_OUT';
     smsTransactionLabel = 'Cash received';
-    nameDirection = /\bcash-?out made for\b/i.test(clean) ? 'by' : 'from';
-  } else if (/\b(?:cash-?in made for|payment made for|you have sent|transfer of)\b/i.test(clean)) {
+    nameDirection = /\bcash[- ]?out\b/i.test(clean) ? 'by' : 'from';
+  } else if (/\b(?:cash[- ]?in|deposit|payment made for|you have sent|transfer of|transferred to)\b/i.test(clean)) {
     transactionType = 'CASH_IN';
     smsTransactionLabel = 'Cash sent';
     nameDirection = 'to';
@@ -340,8 +340,16 @@ export function parseAtMoneySms(sender: string, body: string, receivedAtMs = Dat
   };
 }
 
+const PERSONAL_PHONE_RE = /^(?:\+?233|0)[235][0-9]{8}$/;
+
 export function isMobileMoneySender(sender: string): boolean {
-  return sender.trim().toLowerCase() === 'mobilemoney';
+  const s = sender.trim();
+  const digits = s.replace(/[^0-9]/g, '');
+  if (PERSONAL_PHONE_RE.test(s.replace(/[\s()-]+/g, ''))) return false;
+  if ((s.startsWith('+233') || s.startsWith('233')) && digits.length === 12) return false;
+  if (s.startsWith('0') && digits.length === 10) return false;
+
+  return /\b(?:mobile\s*money|m-?money|momo|mtn|telecel(?:cash)?|telecel\s+cash|vodafone(?:cash)?|vodafone\s+cash|v-?cash|t-?cash|at(?:money)?|at\s+money|airteltigo(?:cash)?|airtelmoney|^at$)\b/i.test(s);
 }
 
 export function isPremiumRecipientPaymentSms(sender: string, body: string): boolean {
@@ -351,11 +359,24 @@ export function isPremiumRecipientPaymentSms(sender: string, body: string): bool
 }
 
 /**
- * Only records incoming confirmation messages from the official "MobileMoney" sender.
+ * Routes an incoming SMS to the matching network parser, with ordered fallback.
  */
 export function parseMomoSms(sender: string, body: string, receivedAtMs = Date.now()): ParsedMomoSms | null {
   if (!isMobileMoneySender(sender)) return null;
-  return parseMtnMomoSms(sender, body, receivedAtMs) ||
-         parseTelecelCashSms(sender, body, receivedAtMs) ||
-         parseAtMoneySms(sender, body, receivedAtMs);
+
+  const s = sender.trim();
+  if (/\b(?:telecel|vodafone|vcash|v-cash|t-cash)\b/i.test(s)) {
+    return parseTelecelCashSms(sender, body, receivedAtMs);
+  }
+  if (/\b(?:atmoney|at money|airteltigo|tigocash|airtelmoney|^at$)\b/i.test(s)) {
+    return parseAtMoneySms(sender, body, receivedAtMs);
+  }
+  if (/\b(?:mtn|mobile\s*money|momo|m-money)\b/i.test(s)) {
+    return parseMtnMomoSms(sender, body, receivedAtMs);
+  }
+  return (
+    parseMtnMomoSms(sender, body, receivedAtMs) ||
+    parseTelecelCashSms(sender, body, receivedAtMs) ||
+    parseAtMoneySms(sender, body, receivedAtMs)
+  );
 }

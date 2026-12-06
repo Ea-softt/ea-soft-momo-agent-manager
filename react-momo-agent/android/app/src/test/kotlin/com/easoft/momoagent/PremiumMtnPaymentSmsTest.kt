@@ -10,6 +10,8 @@ class PremiumMtnPaymentSmsTest {
 
     @Test fun acceptsExactMtnRecipientAndConfiguredAmount() {
         assertTrue(PremiumMtnPaymentSms.matches("MobileMoney", receipt, 550))
+        assertTrue(PremiumMtnPaymentSms.matches("Mobile Money", receipt, 550))
+        assertTrue(PremiumMtnPaymentSms.matches("MTN MoMo", receipt, 550))
     }
 
     @Test fun rejectsWrongSenderNameAmountAndFailedReceipts() {
