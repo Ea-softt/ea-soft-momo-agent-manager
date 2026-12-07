@@ -300,6 +300,17 @@ export class MomoDatabaseManager {
     return uniqueCustomerNumbers([...saved, ...[...this.state.transactions].reverse().map(tx => tx.customerPhone)]);
   }
 
+  public getSavedCustomerNames(): Record<string, string> {
+    const names: Record<string, string> = {};
+    for (let i = this.state.transactions.length - 1; i >= 0; i--) {
+      const tx = this.state.transactions[i];
+      const phone = normalizeCustomerNumber(tx.customerPhone);
+      const name = tx.customerName?.trim();
+      if (phone && name && !names[phone]) names[phone] = name;
+    }
+    return names;
+  }
+
   public rememberCustomerNumber(value: string): Promise<void> {
     const phone = normalizeCustomerNumber(value);
     if (!phone || this.getSavedCustomerNumbers()[0] === phone) return Promise.resolve();

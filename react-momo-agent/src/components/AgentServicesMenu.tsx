@@ -181,7 +181,7 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
           </label>}
           {needsDetails && !launched && <>
             {needsPhone && <CustomerNumberInput label="Agent phone number"
-              value={phone} numbers={db.getSavedCustomerNumbers()} onChange={setPhone} onSelect={() => amountField.current?.focus()}
+              value={phone} numbers={db.getSavedCustomerNumbers()} customerNames={db.getSavedCustomerNames()} onChange={setPhone} onSelect={() => amountField.current?.focus()}
               onRemember={() => {}} />}
             <label htmlFor="service-amount">Amount (GH₵)
               <input ref={amountField} id="service-amount" type="number" inputMode="decimal" min="0.01" step="0.01" required value={amount}

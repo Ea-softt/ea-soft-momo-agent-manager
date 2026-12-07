@@ -72,6 +72,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [historyBusy, setHistoryBusy] = useState(false);
   const [phoneInput, setPhoneInput] = useState('');
   const [savedCustomers, setSavedCustomers] = useState(() => db.getSavedCustomerNumbers());
+  const [savedCustomerNames, setSavedCustomerNames] = useState(() => db.getSavedCustomerNames());
   const amountFieldRef = useRef<HTMLInputElement>(null);
   const customerFieldRef = useRef<HTMLInputElement>(null);
   const [amountInput, setAmountInput] = useState('');
@@ -200,6 +201,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
   const refreshData = () => {
     setSavedCustomers(db.getSavedCustomerNumbers());
+    setSavedCustomerNames(db.getSavedCustomerNames());
     setBalance(db.getBalance());
     setSettings(db.getSettings());
     setTransactions(db.getAllTransactions());
@@ -593,7 +595,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
             </div>
             {!activeAction && <div className="home-transaction-fields">
               <TransactionAmountInput ref={amountFieldRef} value={amountInput} phoneConfirmed={/^0[0-9]{9}$/.test(phoneInput)} onChange={setAmountInput} />
-              <CustomerNumberInput inputRef={customerFieldRef} autoFocus value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
+              <CustomerNumberInput inputRef={customerFieldRef} autoFocus value={phoneInput} numbers={savedCustomers} customerNames={savedCustomerNames} onChange={updateCustomerPhone}
                 onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} onClear={clearTransactionForm} />
             </div>}
           </div>
@@ -1042,7 +1044,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
 
             <div className="home-transaction-fields" style={{ marginBottom: '14px' }}>
               <TransactionAmountInput ref={amountFieldRef} value={amountInput} phoneConfirmed={/^0[0-9]{9}$/.test(phoneInput)} onChange={setAmountInput} />
-              <CustomerNumberInput inputRef={customerFieldRef} autoFocus value={phoneInput} numbers={savedCustomers} onChange={updateCustomerPhone}
+              <CustomerNumberInput inputRef={customerFieldRef} autoFocus value={phoneInput} numbers={savedCustomers} customerNames={savedCustomerNames} onChange={updateCustomerPhone}
                 onRemember={rememberCustomer} onSelect={() => amountFieldRef.current?.focus()} onClear={clearTransactionForm} />
             </div>
 

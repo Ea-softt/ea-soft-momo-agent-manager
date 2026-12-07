@@ -3,8 +3,8 @@ import { Check } from 'lucide-react';
 import { customerSuggestions, normalizeCustomerNumber } from '../utils/customerNumbers';
 import { playConfirmationSound } from '../utils/confirmationSound';
 
-export function CustomerNumberInput({ value, numbers, onChange, onSelect, onRemember, onClear, inputRef, autoFocus = false, label = 'Customer Phone Number' }: {
-  value: string; numbers: string[]; onChange: (phone: string) => void;
+export function CustomerNumberInput({ value, numbers, customerNames, onChange, onSelect, onRemember, onClear, inputRef, autoFocus = false, label = 'Customer Phone Number' }: {
+  value: string; numbers: string[]; customerNames?: Record<string, string>; onChange: (phone: string) => void;
   onSelect: () => void; onRemember: (phone: string) => void;
   label?: string;
   onClear?: () => void;
@@ -74,11 +74,21 @@ export function CustomerNumberInput({ value, numbers, onChange, onSelect, onReme
     {visible && <>
       <p style={{ margin: '6px 0 4px', fontSize: '12px', color: 'var(--muted)' }}>Saved customers — select a number</p>
       <ul id="saved-customer-numbers" role="listbox" aria-label="Saved customer numbers" style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '132px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: '8px' }}>
-        {suggestions.map((phone, index) => <li key={phone} role="presentation">
-          <button id={`saved-phone-${phone}`} type="button" role="option" aria-selected={highlight === index}
-            onMouseDown={event => event.preventDefault()} onClick={() => select(phone)}
-            style={{ width: '100%', padding: '10px', textAlign: 'left', color: 'var(--heading)', background: highlight === index ? 'var(--selected-soft)' : 'var(--surface)', border: 'none', cursor: 'pointer', fontSize: '16px' }}>{phone}</button>
-        </li>)}
+
+
+
+        {suggestions.map((phone, index) => {
+          const name = customerNames?.[phone];
+          return <li key={phone} role="presentation">
+            <button id={`saved-phone-${phone}`} type="button" role="option" aria-selected={highlight === index}
+              onMouseDown={event => event.preventDefault()} onClick={() => select(phone)}
+              style={{ width: '100%', padding: '10px', textAlign: 'left', color: 'var(--heading)', background: highlight === index ? 'var(--selected-soft)' : 'var(--surface)', border: 'none', cursor: 'pointer', fontSize: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <span>{phone}</span>
+              {name && <span style={{ fontSize: '13px', color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>}
+            </button>
+          </li>;
+        })}
+
       </ul>
     </>}
   </div>;
