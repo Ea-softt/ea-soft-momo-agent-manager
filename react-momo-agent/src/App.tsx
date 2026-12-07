@@ -479,14 +479,36 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     void handleCompleteConfirmation(detected);
   }, [carrierResult.outcome, carrierResult.recordReference, pendingConfirmation?.reference, ussdStatus]);
 
-  // Export Backup File (Downloads on Windows PC / Mobile)
-  const handleExportBackup = () => {
+  // Export Backup File (lets user pick save location when supported, with download fallback)
+  const handleExportBackup = async () => {
     const json = db.exportFullBackupJson();
+    const suggestedName = `MoMo-Agent-Manager-Backup-${todayDateString()}.json`;
+    const savePicker = (window as unknown as {
+      showSaveFilePicker?: (opts: {
+        suggestedName: string;
+        types: Array<{ description: string; accept: Record<string, string[]> }>;
+      }) => Promise<{ createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }> }>;
+    }).showSaveFilePicker;
+    if (typeof savePicker === 'function') {
+      try {
+        const handle = await savePicker({
+          suggestedName,
+          types: [{ description: 'JSON Backup File', accept: { 'application/json': ['.json'] } }]
+        });
+        const writable = await handle.createWritable();
+        await writable.write(json);
+        await writable.close();
+        showToast('💾 Database backup saved successfully!');
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `MoMo-Agent-Manager-Backup-${todayDateString()}.json`;
+    a.download = suggestedName;
     a.click();
     URL.revokeObjectURL(url);
     showToast('💾 Database backup downloaded successfully!');
@@ -973,7 +995,34 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 }}
               >
                 📤 Restore from Backup File
-                <input type="file" accept=".json" onChange={handleFileImport} style={{ display: 'none' }} />
+                <input type="file" accept=".json" onChange={handleFileImport} style={{ display: 'none' }}
+                  onClick={async event => {
+                    const openPicker = (window as unknown as {
+                      showOpenFilePicker?: (opts: {
+                        multiple?: boolean;
+                        types: Array<{ description: string; accept: Record<string, string[]> }>;
+                      }) => Promise<Array<{ getFile: () => Promise<File> }>>;
+                    }).showOpenFilePicker;
+                    if (typeof openPicker !== 'function') return;
+                    event.preventDefault();
+                    try {
+                      const [handle] = await openPicker({
+                        multiple: false,
+                        types: [{ description: 'JSON Backup File', accept: { 'application/json': ['.json'] } }]
+                      });
+                      const file = await handle.getFile();
+                      const text = await file.text();
+                      const parsed = JSON.parse(text);
+                      if (!parsed.transactions) {
+                        showToast('❌ Invalid backup format');
+                        return;
+                      }
+                      setRestoreModalData(parsed);
+                    } catch (err: any) {
+                      if (err?.name === 'AbortError') return;
+                      showToast('❌ Failed to read JSON file: ' + (err?.message || 'Unknown error'));
+                    }
+                  }} />
               </label>
             </div>
           </div>

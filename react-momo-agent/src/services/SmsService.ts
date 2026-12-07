@@ -127,6 +127,7 @@ export class SmsService {
       reference: matchedPending?.reference
     });
 
+    if (res.duplicate) return 'duplicate';
     if (res.success) {
       if (showOverlay && this.isAndroid()) {
         const who = parsed.customerName || parsed.customerPhone || 'Customer';
@@ -137,7 +138,7 @@ export class SmsService {
       }
       return 'saved';
     }
-    return res.duplicate ? 'duplicate' : 'ignored';
+    return 'ignored';
   }
 
   static async drainPendingSms(
