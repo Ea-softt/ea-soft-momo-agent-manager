@@ -82,9 +82,9 @@ export function CustomerNumberInput({ value, numbers, customerNames, onChange, o
           return <li key={phone} role="presentation">
             <button id={`saved-phone-${phone}`} type="button" role="option" aria-selected={highlight === index}
               onMouseDown={event => event.preventDefault()} onClick={() => select(phone)}
-              style={{ width: '100%', padding: '10px', textAlign: 'left', color: 'var(--heading)', background: highlight === index ? 'var(--selected-soft)' : 'var(--surface)', border: 'none', cursor: 'pointer', fontSize: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              style={{ width: '100%', padding: '8px 10px', textAlign: 'left', color: 'var(--heading)', background: highlight === index ? 'var(--selected-soft)' : 'var(--surface)', border: 'none', cursor: 'pointer', fontSize: '15px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px' }}>
               <span>{phone}</span>
-              {name && <span style={{ fontSize: '13px', color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>}
+              {name && <span style={{ fontSize: '13px', color: 'var(--muted)', wordBreak: 'break-word' }}>{name}</span>}
             </button>
           </li>;
         })}
