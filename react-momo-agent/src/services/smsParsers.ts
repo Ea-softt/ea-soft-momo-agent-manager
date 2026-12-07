@@ -35,12 +35,13 @@ function shouldIgnoreMessage(body: string): boolean {
 
 function isAgentServiceTransactionMessage(body: string): boolean {
   return [
-    /\bcash[- ]?in\b/i,
+    /\bcash[- ]?in\s+(?:made|of)\b/i,
     /\bcash[- ]?out\b/i,
     /\bdeposit\b/i,
     /\bwithdrawal\b/i,
     /\bcommission\b/i,
-    /\bpayment\s+(?:made|received)\s+for\b/i,
+    /\bpayment\s+made\s+for\b/i,
+    /\byour\s+payment\s+of\b/i,
     /\bpayment\s+for\b/i,
     /\bairtime\s+(?:purchased|bought|top-?up)\s+for\b/i,
     /\b(?:airtime|top-?up)\b/i
@@ -200,7 +201,7 @@ export function parseMtnMomoSms(sender: string, body: string, receivedAtMs = Dat
     transactionType = 'CASH_OUT';
     smsTransactionLabel = 'Cash received';
     nameDirection = 'any';
-  } else if (/\b(?:cash[- ]?in|deposit|payment made for|you have sent|transfer of|transferred to)\b/i.test(clean)) {
+  } else if (/\b(?:cash[- ]?in|deposit|payment made for|your payment of|you have sent|transfer of|transferred to)\b/i.test(clean)) {
     transactionType = 'CASH_IN';
     smsTransactionLabel = 'Cash sent';
     nameDirection = 'to';
@@ -366,10 +367,11 @@ export function isMobileMoneySender(sender: string): boolean {
   return /\b(?:mobile\s*money|m-?money|momo|mtn|telecel(?:cash)?|telecel\s+cash|vodafone(?:cash)?|vodafone\s+cash|v-?cash|t-?cash|at(?:money)?|at\s+money|airteltigo(?:cash)?|airtelmoney|^at$)\b/i.test(s);
 }
 
-export function isPremiumRecipientPaymentSms(sender: string, body: string): boolean {
+export function isPremiumRecipientPaymentSms(sender: string, body: string, expectedAmountPesewas = 550): boolean {
   return isMobileMoneySender(sender) &&
     /\bEMMANUEL[\s.]+ACKAH\b/i.test(body) &&
-    /\b(?:you have (?:successfully )?(?:sent|transferred)|sent to|transfer(?:red)? to|cash[- ]?in made for|payment made for)\b/i.test(body);
+    /\b(?:you have (?:successfully )?(?:sent|transferred)|sent to|transfer(?:red)? to|cash[- ]?in made for|payment made for)\b/i.test(body) &&
+    extractTransactionAmount(body) === expectedAmountPesewas;
 }
 
 /**
