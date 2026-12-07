@@ -3,7 +3,7 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import type { MomoDatabaseManager } from '../database/database';
 import { pesewasToGhc } from '../utils/currency.ts';
 import { normalizeCustomerNumber } from '../utils/customerNumbers.ts';
-import { isPremiumRecipientPaymentSms, parseMomoSms } from './smsParsers.ts';
+import { isMobileMoneySender, isPremiumRecipientPaymentSms, parseMomoSms } from './smsParsers.ts';
 import type { ParsedMomoSms } from './smsParsers.ts';
 import type { PendingTransaction } from './pendingTransaction.ts';
 
@@ -162,7 +162,9 @@ export class SmsService {
       if (outcome === 'saved' && parsed) saved.push(parsed);
       else if (outcome === 'duplicate') duplicates++;
       else ignored++;
-      processedIds.push(msg.id);
+      if (outcome !== 'ignored' || !isMobileMoneySender(msg.sender)) {
+        processedIds.push(msg.id);
+      }
     }
 
     if (processedIds.length) {

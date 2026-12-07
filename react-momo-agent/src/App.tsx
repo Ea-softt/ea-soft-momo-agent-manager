@@ -142,7 +142,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       const pending = pendingConfirmationRef.current;
       const customerPhone = pending?.phone || phoneInputRef.current;
       void SmsService.processMessage(db, msg, true, customerPhone, pending || undefined).then(outcome => {
-        void SmsService.acknowledgeIds([msg.id]);
+        if (outcome !== 'ignored') void SmsService.acknowledgeIds([msg.id]);
         if (alive && outcome === 'saved') {
           refreshData();
           showToast('📩 New MoMo SMS transaction saved to SQLite!');

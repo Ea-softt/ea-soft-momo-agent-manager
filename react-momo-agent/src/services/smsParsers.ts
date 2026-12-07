@@ -35,9 +35,10 @@ function shouldIgnoreMessage(body: string): boolean {
 
 function isAgentServiceTransactionMessage(body: string): boolean {
   return [
-    /\bcash[- ]?in(?:\s+made\s+for|\s+of)\b/i,
-    /\bcash[- ]?out(?:\s+made\s+for|\s+of)\b/i,
+    /\bcash[- ]?in\b/i,
+    /\bcash[- ]?out\b/i,
     /\bpayment\s+(?:made|received)\s+for\b/i,
+    /\bpayment\s+for\b/i,
     /\bairtime\s+(?:purchased|bought)\s+for\b/i
   ].some(pattern => pattern.test(body));
 }
