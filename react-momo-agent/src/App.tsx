@@ -505,6 +505,16 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       }
     }
     const blob = new Blob([json], { type: 'application/json' });
+    const file = new File([blob], suggestedName, { type: 'application/json' });
+    if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: 'MoMo Agent Manager Backup' });
+        showToast('💾 Database backup exported successfully!');
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
