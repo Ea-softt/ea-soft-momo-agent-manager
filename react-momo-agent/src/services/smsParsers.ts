@@ -43,6 +43,7 @@ function isAgentServiceTransactionMessage(body: string): boolean {
     /\bpayment\s+made\s+for\b/i,
     /\byour\s+payment\s+of\b/i,
     /\bpayment\s+for\b/i,
+    /\bpayment\s+received\b/i,
     /\bairtime\s+(?:purchased|bought|top-?up)\s+for\b/i,
     /\b(?:airtime|top-?up)\b/i
   ].some(pattern => pattern.test(body));
