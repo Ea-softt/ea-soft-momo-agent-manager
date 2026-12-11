@@ -67,4 +67,5 @@ export class LocalAuth {
     return this.getStatus();
   }
   async signOut() { this.authenticated = false; return this.getStatus(); }
+  async exitApp() { try { window.close(); } catch { /* Fallback for web preview */ } }
 }

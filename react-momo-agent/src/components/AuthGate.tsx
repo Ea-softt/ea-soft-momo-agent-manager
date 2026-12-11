@@ -4,10 +4,18 @@ import App from '../App';
 import { PremiumGate } from './PremiumGate';
 import { AuthService } from '../services/AuthService';
 import type { AuthStatus } from '../services/AuthService';
+import { UssdService } from '../services/UssdService';
 import { db } from '../database/database';
 import { createPersistence } from '../database/persistence';
 
 export function AuthGate() {
+  const [disclosureAccepted, setDisclosureAccepted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('momo_accessibility_disclosure_accepted') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [stage, setStage] = useState<'loading' | 'login' | 'ready'>('loading');
   const [password, setPassword] = useState('');
@@ -70,6 +78,58 @@ export function AuthGate() {
     const session = await AuthService.signOut();
     setStatus(session); setStage('login'); setError(''); setPassword(''); setConfirmation('');
   };
+
+  if (!disclosureAccepted) {
+    return (
+      <main className="login-page">
+        <section className="account-card login-card" style={{ maxWidth: '520px' }}>
+          <div className="login-symbol">
+            <ShieldCheck size={32} aria-hidden="true" />
+          </div>
+          <p className="login-brand">Adapted Prominent Disclosure</p>
+          <h1 style={{ fontSize: '22px', marginBottom: '16px' }}>Accessibility Service Disclosure</h1>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '14px', lineHeight: '1.6', color: 'var(--text)', marginBottom: '24px' }}>
+            <p>
+              MoMo Agent Manager uses the AccessibilityService API to automatically capture Mobile Money USSD confirmation popups and transaction dialogs so you can log cash-in, cash-out, and transfer records into your ledger without manual typing.
+            </p>
+            <p>
+              To do this, the service monitors on-screen window state changes and Mobile Money USSD dialog text (such as transaction amounts, customer numbers, reference IDs, and updated balances). All reading and parsing happen strictly on your device in your local offline SQLite database—no screen text, personal data, or financial records are transmitted to external servers or shared with third parties.
+            </p>
+            <p style={{ color: 'var(--muted)', fontSize: '13px' }}>
+              You can disable this feature anytime in your device's Accessibility Settings.
+            </p>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <button
+              type="button"
+              className="account-secondary"
+              style={{ color: 'var(--danger)', borderColor: 'var(--border)' }}
+              onClick={() => void AuthService.exitApp()}
+            >
+              Decline
+            </button>
+            <button
+              type="button"
+              className="account-primary"
+              onClick={() => {
+                try {
+                  localStorage.setItem('momo_accessibility_disclosure_accepted', 'true');
+                } catch { /* Ignore storage errors */ }
+                setDisclosureAccepted(true);
+                if (UssdService.isAndroid()) {
+                  void UssdService.openSettings();
+                }
+              }}
+            >
+              Accept
+            </button>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   if (stage === 'ready') return <PremiumGate phone={status?.phone || '0241234567'} onSignOut={signOut}><App onSignOut={signOut} /></PremiumGate>;
 

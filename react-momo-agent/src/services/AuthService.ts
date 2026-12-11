@@ -10,6 +10,7 @@ interface AuthPlugin {
   signOut(): Promise<AuthStatus>;
   signInBiometric(): Promise<AuthStatus>;
   setBiometric(options: { enabled: boolean }): Promise<AuthStatus>;
+  exitApp(): Promise<void>;
 }
 const native = registerPlugin<AuthPlugin>('AgentAuth');
 let preview: LocalAuth | undefined;
@@ -21,5 +22,6 @@ export const AuthService = {
   signIn: (options: { phone?: string; password: string }) => service().signIn(options),
   signOut: () => service().signOut(),
   signInBiometric: () => native.signInBiometric(),
-  setBiometric: (enabled: boolean) => native.setBiometric({ enabled })
+  setBiometric: (enabled: boolean) => native.setBiometric({ enabled }),
+  exitApp: () => service().exitApp()
 };

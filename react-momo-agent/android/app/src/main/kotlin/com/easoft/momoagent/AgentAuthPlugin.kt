@@ -57,6 +57,11 @@ class AgentAuthPlugin : Plugin() {
             .put("biometricAvailable", code == BiometricManager.BIOMETRIC_SUCCESS).put("biometricReason", reason)
     }
     @PluginMethod fun getStatus(call: PluginCall) { call.resolve(snapshot()) }
+    @PluginMethod fun exitApp(call: PluginCall) {
+        activity.runOnUiThread {
+            activity.finishAndRemoveTask()
+        }
+    }
     @PluginMethod fun getPremiumClock(call: PluginCall) {
         call.resolve(JSObject().put("milliseconds", SystemClock.elapsedRealtime()))
     }
