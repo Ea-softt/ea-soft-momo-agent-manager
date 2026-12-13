@@ -77,6 +77,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const amountFieldRef = useRef<HTMLInputElement>(null);
   const customerFieldRef = useRef<HTMLInputElement>(null);
   const [amountInput, setAmountInput] = useState('');
+  const [amountLimitInput, setAmountLimitInput] = useState(() => {
+    try { return localStorage.getItem('easoft_transaction_amount_limit_ghc_v1') || ''; } catch { return ''; }
+  });
+  const amountLimitPesewas = ghcInputToPesewas(amountLimitInput);
   const [alarmsEnabled, setAlarmPreference] = useState(areAlarmsEnabled);
   const [providerInput, setProviderInput] = useState<'MTN' | 'Telecel' | 'AT' | 'Other'>('MTN');
   const [notesInput, setNotesInput] = useState('');
@@ -272,6 +276,12 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     if (!/^0[0-9]{9}$/.test(phoneInput)) {
       showToast('Enter exactly 10 customer phone digits, starting with 0.');
       return;
+    }
+    if (amountLimitPesewas > 0 && pesewas >= amountLimitPesewas) {
+      const ok = window.confirm(
+        `Amount ${pesewasToGhc(pesewas)} is at or above your ${pesewasToGhc(amountLimitPesewas)} limit. Continue with this transaction?`
+      );
+      if (!ok) return;
     }
 
     if (launchUssd) {
@@ -1012,6 +1022,32 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
                 } catch { showToast('Could not save the alarm setting. Please try again.'); }
               }}>{alarmsEnabled ? '🔔 Disable alarms' : '🔕 Enable alarms'}</button>
           </section>
+          {/* Transaction Amount Limit Box */}
+          <div style={{ background: 'var(--surface)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border)' }}>
+            <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '6px' }}>⚠️ Transaction Amount Limit</h3>
+            <p style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '12px' }}>
+              Prompt for confirmation before continuing when a transaction is equal to or above this amount (leave empty to disable).
+            </p>
+            <label htmlFor="tx-amount-limit" style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '6px' }}>
+              Limit Amount (GH₵)
+            </label>
+            <input
+              id="tx-amount-limit"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              placeholder="e.g. 1000"
+              value={amountLimitInput}
+              onChange={event => {
+                const val = event.target.value;
+                setAmountLimitInput(val);
+                try { localStorage.setItem('easoft_transaction_amount_limit_ghc_v1', val); } catch { /* ignore */ }
+              }}
+              style={{ width: '100%', padding: '10px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '16px' }}
+            />
+          </div>
+
           {/* Backup & Restore Box */}
           <div style={{ background: 'var(--surface)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border)' }}>
             <h3 style={{ fontSize: '16px', fontWeight: 'bold', marginBottom: '6px' }}>💾 Backup & Restore Database</h3>
