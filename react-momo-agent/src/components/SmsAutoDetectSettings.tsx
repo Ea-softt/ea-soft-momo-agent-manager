@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { MomoDatabaseManager } from '../database/database';
 import { SmsService } from '../services/SmsService';
 import type { SmsPermissionStatus } from '../services/SmsService';
+import { AccessibilityDisclosureModal } from './AccessibilityDisclosureModal';
 
 interface SmsAutoDetectSettingsProps {
   db: MomoDatabaseManager;
@@ -21,6 +22,7 @@ export function SmsAutoDetectSettings({ db, onTransactionsSynced, customerPhone,
   });
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [showAccessibilityDisclosure, setShowAccessibilityDisclosure] = useState(false);
 
   useEffect(() => {
     if (!SmsService.isAndroid()) return;
@@ -190,7 +192,7 @@ export function SmsAutoDetectSettings({ db, onTransactionsSynced, customerPhone,
             <button
               type="button"
               style={btnStyle}
-              onClick={() => SmsService.openAccessibilitySettings().catch(err => setStatusMessage(err.message))}
+              onClick={() => setShowAccessibilityDisclosure(true)}
             >
               {perms.accessibilityEnabled ? 'Manage' : 'Enable'}
             </button>
@@ -207,6 +209,15 @@ export function SmsAutoDetectSettings({ db, onTransactionsSynced, customerPhone,
           {statusMessage}
         </p>
       )}
+
+      <AccessibilityDisclosureModal
+        isOpen={showAccessibilityDisclosure}
+        onDecline={() => setShowAccessibilityDisclosure(false)}
+        onAccept={() => {
+          setShowAccessibilityDisclosure(false);
+          SmsService.openAccessibilitySettings().catch(err => setStatusMessage(err instanceof Error ? err.message : String(err)));
+        }}
+      />
     </section>
   );
 }

@@ -39,6 +39,7 @@ import { AgentProfileForm } from './components/AgentProfileForm';
 import { SecuritySettings } from './components/SecuritySettings';
 import { AgentServicesMenu } from './components/AgentServicesMenu';
 import { usePremiumActive } from './services/PremiumContext';
+import { AccessibilityDisclosureModal } from './components/AccessibilityDisclosureModal';
 
 export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const premiumActive = usePremiumActive();
@@ -82,6 +83,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
   const [startingUssd, setStartingUssd] = useState(false);
   const startingRef = useRef(false);
   const checkingRef = useRef(false);
+  const [showAccessibilityDisclosure, setShowAccessibilityDisclosure] = useState(false);
   const [ussdStatus, setUssdStatus] = useState<UssdStatus>('idle');
   const [savingTransaction, setSavingTransaction] = useState(false);
   const savingRef = useRef(false);
@@ -284,8 +286,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           await UssdService.acknowledgeResult(readiness.recordReference).catch(() => {});
         }
         if (!readiness.accessibilityEnabled) {
-          await UssdService.openSettings();
-          showToast('Enable MoMo Agent Manager USSD assistance once, then return and start the transaction.');
+          setShowAccessibilityDisclosure(true);
+          showToast('Enable MoMo Agent Manager USSD assistance to use automated USSD.');
           return;
         }
       } catch (error) { showToast(error instanceof Error ? error.message : 'Cannot check USSD assistance.'); return; }
@@ -335,8 +337,8 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
       try {
         const readiness = await UssdService.getStatus();
         if (!readiness.accessibilityEnabled) {
-          await UssdService.openSettings();
-          showToast('Enable MoMo Agent Manager USSD assistance once, then return and tap again.');
+          setShowAccessibilityDisclosure(true);
+          showToast('Enable MoMo Agent Manager USSD assistance to use automated USSD.');
           return;
         }
       } catch { /* Fall through; the transaction flow reports its own errors. */ }
@@ -356,6 +358,10 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     startingRef.current = true; setStartingUssd(true);
     try {
       const readiness = await UssdService.getStatus();
+      if (!readiness.accessibilityEnabled) {
+        setShowAccessibilityDisclosure(true);
+        throw new Error('USSD assistance is disabled. Please enable it in Android Accessibility settings.');
+      }
       if (readiness.serviceAction === 'PREMIUM_CASH_IN' || (readiness.recordReference && !pendingConfirmation)) {
         await UssdService.stop().catch(() => {});
         if (readiness.recordReference) await UssdService.acknowledgeResult(readiness.recordReference).catch(() => {});
@@ -1385,6 +1391,15 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
           </div>
         </div>
       )}
+
+      <AccessibilityDisclosureModal
+        isOpen={showAccessibilityDisclosure}
+        onDecline={() => setShowAccessibilityDisclosure(false)}
+        onAccept={() => {
+          setShowAccessibilityDisclosure(false);
+          void UssdService.openSettings();
+        }}
+      />
     </div>
   );
 }

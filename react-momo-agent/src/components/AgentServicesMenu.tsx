@@ -7,6 +7,7 @@ import { db } from '../database/database';
 import { USSD_NETWORKS } from '../services/ussdProfiles';
 import { usePremiumActive } from '../services/PremiumContext';
 import type { UssdNetwork } from '../services/ussdProfiles';
+import { AccessibilityDisclosureModal } from './AccessibilityDisclosureModal';
 
 const services = [
   { label: 'Pay To Agent', action: 'PAY_TO_AGENT', icon: Send },
@@ -44,6 +45,7 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
   const [phone, setPhone] = useState('');
   const [amount, setAmount] = useState('');
   const [serviceStatus, setServiceStatus] = useState<UssdStatus>('idle');
+  const [showDisclosure, setShowDisclosure] = useState(false);
   const action = services.find(service => service.label === selected)?.action;
   const automatic = network === 'MTN';
   const needsPhone = automatic && action === 'PAY_TO_AGENT';
@@ -147,8 +149,9 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
               }
               const status = await UssdService.getStatus();
               if (!status.accessibilityEnabled) {
-                await UssdService.openSettings();
-                throw new Error('Enable USSD assistance once in Android settings, then return and start the service.');
+                setShowDisclosure(true);
+                setError('USSD assistance is disabled. Please enable it in Android Accessibility settings.');
+                return;
               }
               if (action === 'PAY_TO_AGENT' || action === 'WITHDRAW_COMMISSION') {
                 await onStartFinancial(action, network, phone, amount);
@@ -199,5 +202,13 @@ export function AgentServicesMenu({ transactionPending, defaultNetwork = 'MTN', 
         </form>
       </section>
     </div>}
+    <AccessibilityDisclosureModal
+      isOpen={showDisclosure}
+      onDecline={() => setShowDisclosure(false)}
+      onAccept={() => {
+        setShowDisclosure(false);
+        void UssdService.openSettings();
+      }}
+    />
   </>;
 }

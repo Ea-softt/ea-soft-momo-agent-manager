@@ -4,6 +4,7 @@ import { PremiumContext } from '../services/PremiumContext';
 import { hasPaidAccess } from '../services/premiumAccess';
 import { SmsService } from '../services/SmsService';
 import { UssdService } from '../services/UssdService';
+import { AccessibilityDisclosureModal } from './AccessibilityDisclosureModal';
 
 const DAY = 86_400_000;
 const PAYMENT_MONITOR_MS = 10 * 60_000;
@@ -53,6 +54,7 @@ export function PremiumGate({ phone, onSignOut, children }: {
   const [paymentRestartAvailable, setPaymentRestartAvailable] = useState(false);
   const [monitoringPayment, setMonitoringPayment] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [showDisclosure, setShowDisclosure] = useState(false);
   const mounted = useRef(true);
   const offlineCheckRunning = useRef(false);
   const checkedSmsIds = useRef(new Set<string>());
@@ -175,8 +177,8 @@ export function PremiumGate({ phone, onSignOut, children }: {
       if (!UssdService.isAndroid()) throw new Error('Use the installed Android app for MTN payment.');
       const readiness = await UssdService.getStatus();
       if (!readiness.accessibilityEnabled) {
-        await UssdService.openSettings();
-        setPaymentMessage('Enable MoMo Agent Manager USSD assistance, then return and tap Pay with MTN again.');
+        setShowDisclosure(true);
+        setPaymentMessage('USSD assistance is disabled. Please enable it in Android Accessibility settings to proceed with MTN payment.');
         return;
       }
       const current = readiness;
@@ -284,6 +286,14 @@ export function PremiumGate({ phone, onSignOut, children }: {
         {error && <span role="alert">{error}</span>}
       </div>}
       {children}
+      <AccessibilityDisclosureModal
+        isOpen={showDisclosure}
+        onDecline={() => setShowDisclosure(false)}
+        onAccept={() => {
+          setShowDisclosure(false);
+          void UssdService.openSettings();
+        }}
+      />
     </div>
   </PremiumContext.Provider>;
 }

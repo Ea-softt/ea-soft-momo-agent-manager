@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { UssdService } from '../services/UssdService';
 import { USSD_NETWORKS } from '../services/ussdProfiles';
 import type { UssdAction, UssdNetwork } from '../services/ussdProfiles';
+import { AccessibilityDisclosureModal } from './AccessibilityDisclosureModal';
 
 export function UssdSettings() {
   const [network, setNetwork] = useState<UssdNetwork>('MTN');
@@ -11,6 +12,7 @@ export function UssdSettings() {
   const [enabled, setEnabled] = useState(false);
   const [simLabel, setSimLabel] = useState('Not selected');
   const [choosingSim, setChoosingSim] = useState(false);
+  const [showDisclosure, setShowDisclosure] = useState(false);
   useEffect(() => {
     if (!UssdService.isAndroid()) return;
     let alive = true;
@@ -66,8 +68,16 @@ export function UssdSettings() {
         finally { setChoosingSim(false); }
       }}>{choosingSim ? 'Choosing SIM…' : 'Choose / change agent SIM'}</button>
       <p style={{ fontSize: '13px', margin: '10px 0' }}>USSD assistance: {enabled ? 'enabled — starts automatically with each transaction' : 'enable once in Android settings'}. It enters the number, amount and reference, then recognizes clear carrier results for automatic recording. PIN fields and screen contents are never saved.</p>
-      <button style={inputStyle} onClick={() => UssdService.openSettings().catch(error => setMessage(error.message))}>Open Android Accessibility settings</button>
+      <button style={inputStyle} onClick={() => setShowDisclosure(true)}>Open Android Accessibility settings</button>
     </> : <p style={{ fontSize: '13px', margin: '10px 0' }}>USSD automation runs in the installed Android app. It is unavailable in the browser and on iPhone.</p>}
     {message && <p role="status" style={{ marginTop: '10px' }}>{message}</p>}
+    <AccessibilityDisclosureModal
+      isOpen={showDisclosure}
+      onDecline={() => setShowDisclosure(false)}
+      onAccept={() => {
+        setShowDisclosure(false);
+        UssdService.openSettings().catch(error => setMessage(error instanceof Error ? error.message : String(error)));
+      }}
+    />
   </section>;
 }
