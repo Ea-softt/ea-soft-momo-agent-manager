@@ -108,7 +108,8 @@ class UssdAccessibilityService : AccessibilityService() {
         if (UssdSession.status != "running") return
         if (prompt == UssdSession.lastPrompt) return
         val step = UssdSession.steps.getOrNull(UssdSession.index) ?: return
-        if (UssdFlowPolicy.needsUser(prompt, step.confirmPhone)) {
+        val allowBundleMenu = UssdSession.serviceAction == "BUNDLE" && step.replyKind == "menu_option"
+        if (UssdFlowPolicy.needsUser(prompt, step.confirmPhone, allowBundleMenu)) {
             UssdSession.pause("awaiting_authorization")
             return
         }
@@ -119,7 +120,7 @@ class UssdAccessibilityService : AccessibilityService() {
             UssdSession.pause("needs_attention")
             return
         }
-        if (!UssdFlowPolicy.mayReply(prompt, step.prompt, false, step.confirmPhone, step.replyKind)) {
+        if (!UssdFlowPolicy.mayReply(prompt, step.prompt, false, step.confirmPhone, step.replyKind, allowBundleMenu)) {
             UssdSession.pause("needs_attention")
             return
         }

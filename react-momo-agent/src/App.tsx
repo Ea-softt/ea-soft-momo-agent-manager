@@ -362,7 +362,7 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     void handleInitiateTransaction(true, action);
   };
 
-  const startFinancialService = async (action: 'PAY_TO_AGENT' | 'AIRTIME' | 'WITHDRAW_COMMISSION', network: 'MTN' | 'Telecel' | 'AT', phone: string, amount: string) => {
+  const startFinancialService = async (action: 'PAY_TO_AGENT' | 'AIRTIME' | 'BUNDLE' | 'WITHDRAW_COMMISSION', network: 'MTN' | 'Telecel' | 'AT', phone: string, amount: string) => {
     if (!premiumActive) throw new Error('Pay for Premium to use this service.');
     if (pendingConfirmation || startingRef.current || checkingRef.current || savingRef.current) throw new Error('Finish the current transaction first.');
     startingRef.current = true; setStartingUssd(true);
@@ -390,9 +390,9 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     } finally { startingRef.current = false; setStartingUssd(false); }
   };
 
-  const startHomeFinancialService = async (action: 'PAY_TO_AGENT' | 'AIRTIME') => {
+  const startHomeFinancialService = async (action: 'PAY_TO_AGENT' | 'AIRTIME' | 'BUNDLE') => {
     if (!premiumActive || pendingConfirmation || startingRef.current || checkingRef.current || savingRef.current) return;
-    const serviceName = action === 'PAY_TO_AGENT' ? 'Pay to Agent' : 'airtime';
+    const serviceName = action === 'PAY_TO_AGENT' ? 'Pay to Agent' : action === 'BUNDLE' ? 'bundle' : 'airtime';
     if (!/^0[0-9]{9}$/.test(phoneInput)) {
       showToast(action === 'PAY_TO_AGENT' ? 'Enter exactly 10 agent phone digits, starting with 0.' : 'Enter exactly 10 customer phone digits, starting with 0.');
       return;
@@ -717,6 +717,11 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
               onClick={() => void startHomeFinancialService('PAY_TO_AGENT')}
               style={{ height: '70px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '16px', fontSize: '18px', fontWeight: 'bold', cursor: 'pointer' }}>
               💸 PAY TO AGENT
+            </button>
+            <button type="button" disabled={!premiumActive || startingUssd || savingTransaction || !!pendingConfirmation}
+              onClick={() => void startHomeFinancialService('BUNDLE')}
+              style={{ gridColumn: '1 / -1', height: '70px', background: '#0a2540', color: '#fff', border: 'none', borderRadius: '16px', fontSize: '18px', fontWeight: 'bold', cursor: 'pointer' }}>
+              📦 BUNDLE
             </button>
           </div>
 

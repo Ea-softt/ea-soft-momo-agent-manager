@@ -25,7 +25,7 @@ object UssdSession {
     var serviceAction = ""
         private set
     val isService get() = serviceAction.isNotEmpty()
-    val isFinancialService get() = serviceAction in setOf("PAY_TO_AGENT", "AIRTIME", "WITHDRAW_COMMISSION", "PREMIUM_CASH_IN") && recordReference.isNotEmpty()
+    val isFinancialService get() = serviceAction in setOf("PAY_TO_AGENT", "AIRTIME", "BUNDLE", "WITHDRAW_COMMISSION", "PREMIUM_CASH_IN") && recordReference.isNotEmpty()
     val isPremiumPayment get() = serviceAction == "PREMIUM_CASH_IN"
     fun observeAuthorization() { authorizationSeen = true; pause("awaiting_authorization") }
     val observing get() = status in setOf("running", "awaiting_authorization", "needs_attention", "timed_out") && (recordReference.isNotEmpty() || isService)

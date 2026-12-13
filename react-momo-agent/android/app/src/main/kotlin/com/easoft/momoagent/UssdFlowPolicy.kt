@@ -10,8 +10,10 @@ object UssdFlowPolicy {
         Regex("\\b(re[ -]?enter|repeat|confirm|confirmation)\\b", RegexOption.IGNORE_CASE).containsMatchIn(prompt) &&
         phoneLabel.containsMatchIn(normalized(prompt)) &&
         !Regex("\\b(pin|password|passcode|secret|authorize|authorise|approve|approval|amount|payment|transaction|transfer|withdrawal)\\b", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
-    fun needsUser(prompt: String, confirmPhone: Boolean = false) =
-        protectedPrompt.containsMatchIn(prompt) && !(confirmPhone && isPhoneConfirmation(prompt))
+    private val strictProtectedPrompt = Regex("\\b(pin|password|passcode|secret|authorize|authorise|approve|approval)\\b", RegexOption.IGNORE_CASE)
+    fun needsUser(prompt: String, confirmPhone: Boolean = false, allowMenuConfirm: Boolean = false) =
+        if (allowMenuConfirm) strictProtectedPrompt.containsMatchIn(prompt)
+        else protectedPrompt.containsMatchIn(prompt) && !(confirmPhone && isPhoneConfirmation(prompt))
     /** Match the field being requested, rather than one handset's exact wording. */
     private fun matchesField(prompt: String, kind: String): Boolean {
         val text = normalized(prompt)
@@ -26,15 +28,15 @@ object UssdFlowPolicy {
             else -> false
         }
     }
-    private fun matchesMenuOption(prompt: String, expected: String): Boolean {
+    private fun matchesMenuOption(prompt: String, expected: String, allowFieldWords: Boolean = false): Boolean {
         if (!Regex("[0-9]{1,2}").matches(expected)) return false
-        if (phoneLabel.containsMatchIn(prompt) || amountLabel.containsMatchIn(prompt) || referenceLabel.containsMatchIn(prompt)) return false
+        if (!allowFieldWords && (phoneLabel.containsMatchIn(prompt) || amountLabel.containsMatchIn(prompt) || referenceLabel.containsMatchIn(prompt))) return false
         val entries = Regex("(?:^|\\s)([0-9]{1,2})(?:[.)\\]:-]\\s*|\\s+)\\p{L}").findAll(prompt)
         return entries.any { it.groupValues[1] == expected }
     }
-    fun mayReply(prompt: String, expected: String, passwordField: Boolean, confirmPhone: Boolean = false, replyKind: String = "") =
-        !passwordField && !needsUser(prompt, confirmPhone) && (!confirmPhone || isPhoneConfirmation(prompt)) &&
-        (if (replyKind == "menu_option") matchesMenuOption(prompt, expected)
+    fun mayReply(prompt: String, expected: String, passwordField: Boolean, confirmPhone: Boolean = false, replyKind: String = "", allowMenuConfirm: Boolean = false) =
+        !passwordField && !needsUser(prompt, confirmPhone, allowMenuConfirm) && (!confirmPhone || isPhoneConfirmation(prompt)) &&
+        (if (replyKind == "menu_option") matchesMenuOption(prompt, expected, allowMenuConfirm)
          else expected.length >= 4 && if (replyKind.startsWith("{{")) matchesField(prompt, replyKind)
          else normalized(prompt).contains(normalized(expected), ignoreCase = true))
 }

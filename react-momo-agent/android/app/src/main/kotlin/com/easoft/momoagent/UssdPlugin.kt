@@ -81,7 +81,7 @@ class UssdPlugin : Plugin() {
                     UssdSession.acknowledge(currentRec)
                 }
                 require(!UssdSession.observing && UssdSession.snapshot().getString("recordReference").isNullOrEmpty()) { "Finish the current transaction first" }
-                if (action in setOf("PAY_TO_AGENT", "AIRTIME", "WITHDRAW_COMMISSION", "PREMIUM_CASH_IN")) {
+                if (action in setOf("PAY_TO_AGENT", "AIRTIME", "BUNDLE", "WITHDRAW_COMMISSION", "PREMIUM_CASH_IN")) {
                     require(Regex("^EA-[0-9]{8}-[0-9]{6}$").matches(recordReference)) { "A local transaction reference is required" }
                 } else require(recordReference.isEmpty()) { "Read-only services cannot record payments" }
                 if (action == "PREMIUM_CASH_IN") require(phone == "0541021978") { "Premium cash-in must use the configured company number" }

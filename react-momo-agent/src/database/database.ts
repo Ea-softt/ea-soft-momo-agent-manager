@@ -466,7 +466,7 @@ export class MomoDatabaseManager {
     } = params;
     const normalizedPhone = normalizeCustomerNumber(enteredPhone);
     const customerPhone = normalizedPhone ?? (source === 'SMS' ? (enteredPhone.trim() || 'Unknown') : '');
-    if (!['CASH_IN', 'CASH_OUT', 'PAY_TO_AGENT', 'AIRTIME', 'WITHDRAW_COMMISSION'].includes(type) || !['SUCCESSFUL', 'FAILED', 'CANCELLED', 'REVERSED'].includes(status)) return { success: false, error: 'Invalid transaction type or status.' };
+    if (!['CASH_IN', 'CASH_OUT', 'PAY_TO_AGENT', 'AIRTIME', 'BUNDLE', 'WITHDRAW_COMMISSION'].includes(type) || !['SUCCESSFUL', 'FAILED', 'CANCELLED', 'REVERSED'].includes(status)) return { success: false, error: 'Invalid transaction type or status.' };
     if (!customerPhone && !(type === 'WITHDRAW_COMMISSION' && enteredPhone === '')) return { success: false, error: 'Customer phone must have exactly 10 digits, starting with 0.' };
     if (ussdReference !== undefined && (!/^[0-9]{4}$/.test(ussdReference) || ussdReference !== customerPhone.replace(/[\s()+-]/g, '').slice(-4))) return { success: false, error: 'Invalid USSD reference.' };
 
@@ -527,7 +527,7 @@ export class MomoDatabaseManager {
     let newFloat = currentFloat;
 
     if (status === 'SUCCESSFUL') {
-      if (type === 'CASH_IN' || type === 'PAY_TO_AGENT' || type === 'AIRTIME') {
+      if (type === 'CASH_IN' || type === 'PAY_TO_AGENT' || type === 'AIRTIME' || type === 'BUNDLE') {
         newCash = currentCash + amountPesewas;
         newFloat = currentFloat - amountPesewas;
       } else if (type === 'CASH_OUT') {
