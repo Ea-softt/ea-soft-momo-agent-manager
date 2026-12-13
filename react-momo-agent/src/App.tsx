@@ -485,10 +485,37 @@ export default function App({ onSignOut }: { onSignOut: () => Promise<void> }) {
     void handleCompleteConfirmation(detected);
   }, [carrierResult.outcome, carrierResult.recordReference, pendingConfirmation?.reference, ussdStatus]);
 
-  // Export Backup File (lets user pick save location when supported, with download fallback)
+  // Export Backup File (lets user pick save location on Android, Desktop, or Mobile)
   const handleExportBackup = async () => {
     const json = db.exportFullBackupJson();
     const suggestedName = `MoMo-Agent-Manager-Backup-${todayDateString()}.json`;
+    const cap = (window as unknown as {
+      Capacitor?: {
+        isNativePlatform?: () => boolean;
+        getPlatform?: () => string;
+        Plugins?: {
+          AgentDatabase?: {
+            saveBackupFile?: (opts: { fileName: string; content: string }) => Promise<{ saved?: boolean; cancelled?: boolean }>;
+          };
+        };
+      };
+    }).Capacitor;
+    const androidSave = cap?.isNativePlatform?.() && cap?.getPlatform?.() === 'android'
+      ? cap.Plugins?.AgentDatabase?.saveBackupFile
+      : undefined;
+    if (typeof androidSave === 'function') {
+      try {
+        const res = await androidSave({ fileName: suggestedName, content: json });
+        if (res?.cancelled) return;
+        if (res?.saved) {
+          showToast('💾 Database backup saved successfully!');
+          return;
+        }
+      } catch (err: any) {
+        showToast('❌ Could not save backup: ' + (err?.message || 'Unknown error'));
+        return;
+      }
+    }
     const savePicker = (window as unknown as {
       showSaveFilePicker?: (opts: {
         suggestedName: string;
